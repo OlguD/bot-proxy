@@ -1,0 +1,20 @@
+# Derleme ciktilari
+proxy
+backend
+*.o
+proxy_tsan
+
+# Calisma sirasinda olusan log
+proxy.log
+
+# Sertifikalar ve GIZLI ANAHTARLAR - asla GitHub'a yukleme!
+*.pem
+*.key
+*.crt
+
+# Mac
+.DS_Store
+
+# Editor
+.vscode/
+.idea/

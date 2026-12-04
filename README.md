@@ -1,0 +1,177 @@
+# bot-proxy
+
+A bot-protection reverse proxy written from scratch in C++17.
+
+It sits in front of a web application, terminates HTTPS, and decides for every
+request whether it comes from a real browser or a scraper. Real users pass
+through untouched. Bots get a proof-of-work challenge, get banned, or are
+silently fed **fake data** without ever knowing they were detected.
+
+No frameworks. Just POSIX sockets, `std::thread` and OpenSSL.
+
+```
+Internet ──HTTPS──▶ [ bot-proxy :8443 ] ──HTTP──▶ your backend :3000
+```
+
+## Features
+
+| Layer | What it catches |
+|---|---|
+| **TLS fingerprint (JA3N)** | The TLS library behind a request. A Python script claiming to be Chrome still shakes hands like Python. |
+| **Honeypot paths** | Requests to `/.env`, `/wp-login.php`, `/.git/config` … Humans never go there; scanners always do. The IP is banned. |
+| **User-Agent blocklist** | `curl`, `python-requests`, `wget`, `go-http-client`, `scrapy` |
+| **Header consistency score** | Missing `Accept-Language`, missing `Sec-Fetch-*`, or claiming Chrome without sending `sec-ch-ua`. |
+| **Proof-of-work challenge** | First visit gets a small JS puzzle (~0.5 s in a browser). The solution becomes a short-lived cookie. Copying the cookie is not enough; every token costs CPU. |
+| **Token rate limit** | A solved token can only make N requests per window. |
+| **IP rate limit** | An IP that keeps asking for new puzzles gets banned. |
+| **Behaviour analysis** | A token that hits `/api/...` before ever loading a page is flagged. Real browsers load the page first. |
+| **Fake data** | Flagged clients get `200 OK` with plausible but fake content instead of an error, so the bot operator gets no signal to adapt. |
+
+Plus:
+
+- HTTPS with OpenSSL (TLS 1.2+), thread per connection, mutex-protected shared state
+- Full HTTP request parsing (`Content-Length`, large headers, POST bodies), works with keep-alive backends
+- Timeouts and size limits (resistant to Slowloris and oversized requests)
+- `X-Forwarded-For` / `X-Forwarded-Proto` so the backend sees the real client
+- Live stats page and an event log
+
+## Request flow
+
+```
+request
+ ├─ /__stats (localhost only)              → stats page
+ ├─ IP banned?                             → fake data
+ ├─ TLS fingerprint blocklisted?           → fake data
+ ├─ honeypot path?                         → 404 + ban IP
+ ├─ blocklisted User-Agent?                → 403
+ ├─ header score ≥ limit?                  → fake data
+ └─ token check
+     ├─ missing / invalid / expired        → puzzle page (or ban, if too many puzzles)
+     ├─ API before any page                → flag token → fake data
+     ├─ too many requests                  → flag token → fake data
+     └─ valid                              → forward to backend
+```
+
+## Project layout
+
+| File | Responsibility |
+|---|---|
+| `config.hpp` | All settings: ports, limits, durations, difficulty, blocklists |
+| `main.cpp` | Accept loop; one thread per connection |
+| `handler.hpp/.cpp` | Processes one connection; all bot checks run under a single mutex |
+| `network.hpp/.cpp` | Sockets, TLS handshake, full HTTP reading, forwarding to backend |
+| `tls.hpp/.cpp` | OpenSSL context and TLS fingerprinting |
+| `http.hpp/.cpp` | Header parsing / editing, building responses |
+| `botcheck.hpp/.cpp` | Tokens, proof-of-work, rate limits, honeypot, header score, IP bans |
+| `responses.hpp/.cpp` | Responses the proxy generates itself (403, 404, fake data, puzzle page) |
+| `stats.hpp/.cpp` | Counters, event log, `/__stats` page |
+
+## Build
+
+Requires a C++17 compiler and OpenSSL.
+
+```bash
+# macOS
+brew install openssl
+
+# Ubuntu / Debian
+sudo apt install build-essential libssl-dev
+
+make
+```
+
+The Makefile finds Homebrew's OpenSSL automatically on macOS.
+
+## Run
+
+1. Create a certificate for local testing with [mkcert](https://github.com/FiloSottile/mkcert):
+
+   ```bash
+   brew install mkcert        # or see mkcert's README for Linux
+   mkcert -install
+   mkcert localhost           # creates localhost.pem and localhost-key.pem
+   ```
+
+2. Start a backend on port 3000. Two test backends are included:
+
+   ```bash
+   python3 backend_keepalive.py     # realistic: keeps connections open, accepts POST
+   # or
+   g++ -std=c++17 backend.cpp -o backend && ./backend
+   ```
+
+3. Start the proxy:
+
+   ```bash
+   make run
+   ```
+
+4. Open `https://localhost:8443` in a browser. The puzzle is solved in the
+   background and the backend's page appears.
+
+To run without HTTPS, set `TLS_ENABLED = false` in `config.hpp` and use
+`http://localhost:8443`.
+
+## Stats
+
+`https://localhost:8443/__stats` (reachable from `127.0.0.1` only) shows:
+
+- counters for every layer (passed, puzzles issued, honeypot hits, bans, fake responses …)
+- the most common TLS fingerprints together with the User-Agent they arrived with
+- the last 20 events
+
+All events are also appended to `proxy.log`.
+
+### Using TLS fingerprints
+
+Fingerprint databases go stale quickly, so build your own list:
+
+1. Let traffic run for a while and watch the fingerprint table on `/__stats`.
+2. When a fingerprint clearly belongs to a tool (e.g. it only ever arrives with
+   scraper-like behaviour), add it to `BLOCKED_FINGERPRINTS` in `config.hpp`.
+
+A fingerprint identifies a **TLS library**, not a person. Never block a real
+browser's fingerprint; every user of that browser version shares it.
+
+Fingerprints use JA3 with sorted extensions (JA3N), because Chrome randomises
+extension order on every connection.
+
+## Tests
+
+With a backend and the proxy running:
+
+```bash
+./test_all.sh https://localhost:8443         # every layer, then prints stats
+./test_behavior.sh https://localhost:8443    # page-first vs API-first
+./test_keepalive.sh https://localhost:8443   # keep-alive backend, large cookies, POST bodies
+```
+
+`test_all.sh` ends with the honeypot test, which bans your own IP for
+`BAN_DURATION`. Restart the proxy (or wait) before running another script.
+
+The scripts use `curl`. If you blocklist curl's TLS fingerprint, the scripts
+will be detected as bots too, which is expected.
+
+## Limitations
+
+- State (tokens, bans, counters) lives in memory and is lost on restart; multiple
+  proxy instances do not share it.
+- One thread per connection; fine for moderate traffic, not for tens of thousands
+  of concurrent connections.
+- No HTTP/2, no SNI (one certificate), IPv4 only.
+- FNV-1a is used for the proof-of-work because it is easy to implement in both C++
+  and JavaScript. It is not a cryptographic hash.
+- A real headless browser (Playwright, Puppeteer) can solve the puzzle and pass
+  the header checks. The goal is to make scraping **expensive**, not impossible.
+- Fake data is only safe where a false positive cannot hurt a real user. Never
+  serve fake content on pages where users make decisions with real consequences.
+
+## Roadmap
+
+- Single combined risk score instead of independent rules
+- Request timing analysis
+- HMAC-signed stateless tokens (survive restarts, work across instances)
+- Bans and counters in Redis
+- Runtime config file
+- Verified good bots (Googlebot via reverse DNS)
+- Unit tests

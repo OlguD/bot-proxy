@@ -3,6 +3,7 @@
 #include "network.hpp"
 #include "responses.hpp"
 #include "http.hpp"
+#include "goodbot.hpp"
 
 #include <unistd.h>
 
@@ -15,7 +16,8 @@ struct Decision {
 
 // Butun bot kontrolleri. Cagiran, state.mutex'i KILITLEMIS olmali.
 static Decision decide(const std::string& request, const std::string& clientIp,
-                       const std::string& fingerprint, ProxyState& state) {
+                       const std::string& fingerprint, const GoodBotCheck& goodBot,
+                       ProxyState& state) {
     Stats& stats = state.stats;
     std::string path = getPath(request);
 
@@ -29,6 +31,20 @@ static Decision decide(const std::string& request, const std::string& clientIp,
     recordFingerprint(stats, fingerprint, getHeaderValue(request, "User-Agent"));
 
     // ---- Kesin kurallar: puanlamaya gerek yok ----
+
+    // Arama motoru botu oldugunu iddia ediyor
+    if (goodBot.claimed) {
+        if (goodBot.verified) {             // gercek: hicbir kontrole sokmadan gecir
+            stats.goodBots++;
+            stats.passed++;
+            return {true, ""};
+        }
+        stats.fakeGoodBots++;               // taklitci: kesinlikle bot
+        stats.fakeResponses++;
+        logEvent(stats, "🎭", clientIp, "sahte " + goodBot.name + " (ters DNS: " +
+                 (goodBot.hostname.empty() ? "yok" : goodBot.hostname) + ")");
+        return {false, buildFakeResponse()};
+    }
 
     if (isBanned(clientIp, state.ips)) {
         stats.fakeResponses++;
@@ -117,11 +133,14 @@ void handleClient(int clientSocket, std::string clientIp, ProxyState& state) {
     if (request.empty()) {
         closeConnection(conn);
     } else {
-        // 2) Karar ver: KILITLI. Ortak verilere sadece burada dokunuluyor.
+        // 2a) Arama motoru botu dogrulamasi: KILITSIZ, cunku DNS sorgulari yavas olabilir.
+        GoodBotCheck goodBot = checkGoodBot(request, clientIp);
+
+        // 2b) Karar ver: KILITLI. Ortak verilere sadece burada dokunuluyor.
         Decision decision;
         {
             std::lock_guard<std::mutex> lock(state.mutex);   // blok bitince kilit kendiliginden acilir
-            decision = decide(request, clientIp, conn.fingerprint, state);
+            decision = decide(request, clientIp, conn.fingerprint, goodBot, state);
         }
 
         // 3) Backend'e ilet: KILITSIZ. 10 saniye surebilir.

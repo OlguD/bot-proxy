@@ -23,6 +23,8 @@ struct Stats {
     int fakeResponses     = 0;   // sahte veri verilen istekler
     int highRisk          = 0;   // risk >= RISK_FAKE (sahte veri)
     int hardChallenges    = 0;   // risk orta seviyede, zor bulmaca verildi
+    int goodBots          = 0;   // DNS ile dogrulanmis arama motoru botlari
+    int fakeGoodBots      = 0;   // arama botu taklidi yapanlar
 
     std::map<std::string, FingerprintInfo> fingerprints;   // parmak izi -> bilgi
 

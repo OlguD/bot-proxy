@@ -8,9 +8,17 @@
 #include <cstddef>
 #include <set>
 #include <string>
+#include <vector>
 
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::seconds;
+
+// Dogrulanabilen arama motoru botu: User-Agent'ta 'name' geciyorsa,
+// IP'nin ters DNS ismi 'domains'ten birine ait olmali.
+struct GoodBot {
+    std::string name;
+    std::vector<std::string> domains;
+};
 
 struct Config {
     // --- Ag (yeniden baslatma ister) ---
@@ -65,6 +73,12 @@ struct Config {
         "curl", "python-requests", "wget", "go-http-client", "scrapy",
     };
     std::set<std::string> blockedFingerprints;
+    std::vector<GoodBot> goodBots = {
+        {"Googlebot", {"googlebot.com", "google.com", "googleusercontent.com"}},
+        {"bingbot",   {"search.msn.com"}},
+        {"Applebot",  {"applebot.apple.com"}},
+        {"YandexBot", {"yandex.ru", "yandex.net", "yandex.com"}},
+    };
 };
 
 // Bu thread'in kullandigi ayarlar. Bir baglanti boyunca hep ayni kalir.

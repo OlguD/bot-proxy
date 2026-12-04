@@ -4,6 +4,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <thread>
 #include <sys/stat.h>
 
@@ -83,6 +84,18 @@ static bool applySetting(Config& c, const std::string& key, const std::string& v
         else if (key == "honeypot")              c.honeypotPaths.insert(value);
         else if (key == "blocked_user_agent")    c.blockedUserAgents.insert(value);
         else if (key == "blocked_fingerprint")   c.blockedFingerprints.insert(value);
+        else if (key == "good_bot") {
+            std::istringstream parts(value);
+            GoodBot bot;
+            parts >> bot.name;
+            std::string domain;
+            while (parts >> domain) bot.domains.push_back(domain);
+            if (bot.domains.empty()) {
+                error = "good_bot icin en az bir alan adi gerekli: " + value;
+                return false;
+            }
+            c.goodBots.push_back(bot);
+        }
         else {
             error = "bilinmeyen ayar: " + key;
             return false;
@@ -127,6 +140,7 @@ bool loadConfigFile(const std::string& path, std::string& error) {
             if (key == "honeypot") c.honeypotPaths.clear();
             if (key == "blocked_user_agent") c.blockedUserAgents.clear();
             if (key == "blocked_fingerprint") c.blockedFingerprints.clear();
+            if (key == "good_bot") c.goodBots.clear();
         }
 
         if (!applySetting(c, key, value, error)) {

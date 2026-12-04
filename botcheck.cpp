@@ -289,12 +289,12 @@ static int toSeconds(Seconds s) {
 }
 
 bool isBanned(const std::string& ip, IpMap& ips) {
+    auto it = ips.find(ip);
+    if (it != ips.end() && Clock::now() < it->second.bannedUntil) return true;   // Redis cokerken yazilmis olabilir
     if (config().redisEnabled) {
         if (auto banned = redisExists(banKey(ip))) return *banned;
     }
-    auto it = ips.find(ip);
-    if (it == ips.end()) return false;
-    return Clock::now() < it->second.bannedUntil;
+    return false;
 }
 
 void banIp(const std::string& ip, IpMap& ips) {

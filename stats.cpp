@@ -89,6 +89,8 @@ std::string buildStatsPage(const Stats& stats) {
         + row("✅ Backend'e iletilen", stats.passed)
         + row("🧩 Verilen bulmaca", stats.challengesIssued)
         + row("🧱 Zor bulmaca (orta risk)", stats.hardChallenges)
+        + row("🤖 Dogrulanmis arama botu", stats.goodBots)
+        + row("🎭 Sahte arama botu", stats.fakeGoodBots)
         + row("🍯 Tuzaga dusen", stats.honeypot)
         + row("🖕 Kara listedeki arac", stats.blockedUserAgent)
         + row("🎭 Yuksek risk", stats.highRisk)

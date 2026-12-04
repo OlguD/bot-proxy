@@ -77,6 +77,7 @@ echo "   B: /wp-login.php  -> $(what "$(curl -s "${BROWSER[@]}" "$B/wp-login.php
 echo "   A: /              -> $(what "$(curl -s "${BROWSER[@]}" "$A/")")"
 
 kill "$B_PID" 2>/dev/null
+wait "$B_PID" 2>/dev/null
 clear_ip
 
 # ---------------------------------------------------------------------------

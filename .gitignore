@@ -3,6 +3,7 @@ proxy
 backend
 *.o
 proxy_tsan
+tests/run_tests
 
 # Calisma sirasinda olusan log
 proxy.log

@@ -17,6 +17,7 @@ Internet ──HTTPS──▶ [ bot-proxy :8443 ] ──HTTP──▶ your backe
 
 | Layer | What it catches |
 |---|---|
+| **Search engine verification** | Googlebot, Bingbot, Applebot, YandexBot are verified with reverse + forward DNS. Real ones skip every check; impersonators get fake data. |
 | **TLS fingerprint (JA3N)** | The TLS library behind a request. A Python script claiming to be Chrome still shakes hands like Python. |
 | **Honeypot paths** | Requests to `/.env`, `/wp-login.php`, `/.git/config` … Humans never go there; scanners always do. The IP is banned. |
 | **User-Agent blocklist** | `curl`, `python-requests`, `wget`, `go-http-client`, `scrapy` |
@@ -40,6 +41,7 @@ Plus:
 ```
 request
  ├─ /__stats (localhost only)              → stats page
+ ├─ claims to be Googlebot/Bingbot/...?    → DNS verified: forward / not verified: fake data
  ├─ IP banned?                             → fake data
  ├─ TLS fingerprint blocklisted?           → fake data
  ├─ honeypot path?                         → 404 + ban IP
@@ -59,6 +61,7 @@ request
 | `proxy.conf` | Runtime settings (hot-reloaded) |
 | `config.hpp/.cpp` | Default settings, config file parsing, hot reload |
 | `signing.hpp/.cpp` | Secret key, HMAC-SHA256, constant-time comparison |
+| `goodbot.hpp/.cpp` | Search engine bot verification (reverse + forward DNS, cached) |
 | `redis_store.hpp/.cpp` | IP bans and counters in Redis, with in-memory fallback |
 | `main.cpp` | Accept loop; one thread per connection |
 | `handler.hpp/.cpp` | Processes one connection; all bot checks run under a single mutex |
@@ -212,5 +215,4 @@ will be detected as bots too, which is expected.
 ## Roadmap
 
 - Request timing analysis
-- Verified good bots (Googlebot via reverse DNS)
 - Unit tests

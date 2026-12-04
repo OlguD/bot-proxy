@@ -28,16 +28,10 @@ static Decision decide(const std::string& request, const std::string& clientIp,
     stats.totalRequests++;
     recordFingerprint(stats, fingerprint, getHeaderValue(request, "User-Agent"));
 
+    // ---- Kesin kurallar: puanlamaya gerek yok ----
+
     if (isBanned(clientIp, state.ips)) {
         stats.fakeResponses++;
-        return {false, buildFakeResponse()};
-    }
-
-    // TLS parmak izi kara listede: User-Agent ne derse desin, bu kutuphaneyi taniyoruz
-    if (BLOCKED_FINGERPRINTS.count(fingerprint)) {
-        stats.blockedFingerprint++;
-        stats.fakeResponses++;
-        logEvent(stats, "🔏", clientIp, "kara listedeki TLS parmak izi " + fingerprint.substr(0, 8));
         return {false, buildFakeResponse()};
     }
 
@@ -55,35 +49,51 @@ static Decision decide(const std::string& request, const std::string& clientIp,
         return {false, buildForbiddenResponse()};
     }
 
-    int score = headerSuspicionScore(request);
-    if (score >= HEADER_SCORE_LIMIT) {
-        stats.suspiciousHeaders++;
+    // ---- Risk puani: her sinyal puan ekler ----
+
+    RiskReport risk;
+
+    if (BLOCKED_FINGERPRINTS.count(fingerprint)) {
+        addRisk(risk, RISK_BLOCKED_FINGERPRINT, "kara liste parmak izi");
+    }
+    addRisk(risk, headerSuspicionScore(request) * RISK_PER_HEADER_POINT, "header'lar");
+    addRisk(risk, recentChallenges(clientIp, state.ips) * RISK_PER_RECENT_CHALLENGE, "cok bulmaca");
+
+    bool hasValidToken = inspectToken(request, clientIp, fingerprint, state.tokens, risk);
+
+    // ---- Karar ----
+
+    // 70+: bot. Sahte veri.
+    if (risk.score >= RISK_FAKE) {
+        stats.highRisk++;
         stats.fakeResponses++;
-        logEvent(stats, "🎭", clientIp, "supheli header'lar, puan " + std::to_string(score));
+        logEvent(stats, "🎭", clientIp, describeRisk(risk) + " -> sahte veri " + path);
         return {false, buildFakeResponse()};
     }
 
-    switch (checkToken(request, state.tokens)) {
-        case Verdict::Challenge:
-            if (recordChallenge(clientIp, state.ips)) {
-                stats.ipBans++;
-                stats.fakeResponses++;
-                logEvent(stats, "🚫", clientIp, "cok fazla bulmaca istedi, yasaklandi");
-                return {false, buildFakeResponse()};
-            }
-            stats.challengesIssued++;
-            return {false, buildChallengePage(issueToken(state.tokens))};
-
-        case Verdict::Fake:
+    // Gecerli token yok: bulmaca. Riske gore normal ya da zor.
+    if (!hasValidToken) {
+        if (recordChallenge(clientIp, state.ips)) {
+            stats.ipBans++;
             stats.fakeResponses++;
-            logEvent(stats, "🤡", clientIp, "isaretli token, sahte veri: " + path);
+            logEvent(stats, "🚫", clientIp, "cok fazla bulmaca istedi, yasaklandi");
             return {false, buildFakeResponse()};
+        }
 
-        case Verdict::Pass:
-            stats.passed++;
-            return {true, ""};
+        uint32_t difficulty = DIFFICULTY;
+        if (risk.score >= RISK_HARD_CHALLENGE) {
+            difficulty = HARD_DIFFICULTY;
+            stats.hardChallenges++;
+            logEvent(stats, "🧱", clientIp, describeRisk(risk) + " -> zor bulmaca");
+        }
+        stats.challengesIssued++;
+        std::string token = issueToken(state.tokens, clientIp, difficulty);
+        return {false, buildChallengePage(token, difficulty)};
     }
-    return {false, buildBadGatewayResponse()};   // buraya hic gelinmez, derleyici icin
+
+    // Gecerli token ve risk 70'in altinda: gecir
+    stats.passed++;
+    return {true, ""};
 }
 
 void handleClient(int clientSocket, std::string clientIp, ProxyState& state) {

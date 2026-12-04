@@ -78,14 +78,33 @@ show "python-requests" -A "python-requests/2.31" "$URL/"
 show "Wget"            -A "Wget/1.21"            "$URL/"
 show "curl"                                      "$URL/"
 
-title "5) Supheli header'lar  (beklenen: sahte veri)"
+title "5) Supheli header'lar  (beklenen: ilki sahte veri [risk 70], ikincisi zor bulmaca [risk 50])"
 show "Chrome kiligi, header yok" -A "Mozilla/5.0 Chrome/120" "$URL/"
 show "Bilinmeyen arac"           -A "MyScraper/1.0"          "$URL/"
 
 title "6) Sahte / gecersiz cookie  (beklenen: bulmaca sayfasi)"
 show "uydurma token"  "${BROWSER[@]}" -b "pass=123456:1" "$URL/"
 
-title "7) Honeypot  (beklenen: 404, sonra her sey sahte)"
+title "7) Cookie baska bir araca aktarildi  (beklenen: curl'de gercek; Python'da zor bulmaca, risk 70'i gecerse sahte veri)"
+t=$(get_token) || exit 1
+show "curl ile (bulmacayi cozen)" "${BROWSER[@]}" -b "pass=$t" "$URL/"
+py=$(python3 -c '
+import sys, ssl, urllib.request
+url, token = sys.argv[1], sys.argv[2]
+ctx = ssl._create_unverified_context()   # sadece test icin: sertifika kontrolu yok
+req = urllib.request.Request(url, headers={
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0",
+    "Accept-Language": "tr-TR,tr;q=0.9",
+    "Accept-Encoding": "identity",
+    "Sec-Fetch-Mode": "navigate",
+    "Cookie": "pass=" + token,
+})
+with urllib.request.urlopen(req, context=ctx) as r:
+    print("HTTP", r.status, "", r.read()[:45].decode(errors="replace"))
+' "$URL/" "$t" 2>&1 | tail -1)
+printf "   %-28s %s\n" "ayni cookie, Python ile" "$py"
+
+title "8) Honeypot  (beklenen: 404, sonra her sey sahte)"
 show "/.env"            "${BROWSER[@]}" "$URL/.env"
 show "/ (artik yasakli)" "${BROWSER[@]}" "$URL/"
 

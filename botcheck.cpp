@@ -83,58 +83,115 @@ int headerSuspicionScore(const std::string& request) {
 // ---------------------------------------------------------------------------
 // Token / proof-of-work / rate limit
 // ---------------------------------------------------------------------------
-Verdict checkToken(const std::string& request, TokenMap& tokens) {
+// ---------------------------------------------------------------------------
+// Risk puani
+// ---------------------------------------------------------------------------
+void addRisk(RiskReport& report, int points, const std::string& reason) {
+    if (points <= 0) return;
+    report.score += points;
+    report.reasons.push_back(reason + " +" + std::to_string(points));
+}
+
+std::string describeRisk(const RiskReport& report) {
+    std::string out = "risk " + std::to_string(report.score);
+    for (size_t i = 0; i < report.reasons.size(); i++) {
+        out += (i == 0 ? ": " : ", ") + report.reasons[i];
+    }
+    return out;
+}
+
+// Token'a kalici risk ekler: bu token'la gelen sonraki her istek de bu puani tasir.
+static void addTokenRisk(TokenInfo& info, int points, const std::string& reason) {
+    info.risk += points;
+    info.riskReasons.push_back(reason + " +" + std::to_string(points));
+}
+
+// ---------------------------------------------------------------------------
+// Token / proof-of-work / rate limit
+// ---------------------------------------------------------------------------
+bool inspectToken(const std::string& request, const std::string& clientIp,
+                  const std::string& fingerprint, TokenMap& tokens, RiskReport& risk) {
     std::string cookie = getCookieValue(request, "pass");   // "482917:1384721"
 
     size_t colon = cookie.find(':');
-    if (colon == std::string::npos) return Verdict::Challenge;
+    if (colon == std::string::npos) return false;
 
     std::string challenge = cookie.substr(0, colon);
     std::string answer = cookie.substr(colon + 1);
 
     auto it = tokens.find(challenge);
-    if (it == tokens.end()) return Verdict::Challenge;           // bu bulmacayi biz vermedik
-
-    if (Clock::now() - it->second.createdAt >= TOKEN_LIFETIME) {  // suresi dolmus
-        tokens.erase(it);
-        return Verdict::Challenge;
-    }
-
-    if (fnv1a(challenge + answer) % DIFFICULTY != 0) {           // cevap yanlis
-        return Verdict::Challenge;
-    }
+    if (it == tokens.end()) return false;                        // bu bulmacayi biz vermedik
 
     TokenInfo& info = it->second;
-    if (info.flaggedAsBot) return Verdict::Fake;
+    if (Clock::now() - info.createdAt >= TOKEN_LIFETIME) {       // suresi dolmus
+        tokens.erase(it);
+        return false;
+    }
 
-    // Davranis: sayfa acmadan dogrudan API'ye giden bot
+    if (fnv1a(challenge + answer) % info.difficulty != 0) {     // cevap yanlis
+        return false;
+    }
+
+    // --- Token gecerli. Simdi token'in nasil kullanildigina bakiyoruz. ---
+
+    // Ilk kullanimda parmak izini kaydet; sonra degisirse cookie baska bir araca aktarilmis demektir
+    if (info.fingerprint.empty()) {
+        info.fingerprint = fingerprint;
+    } else if (fingerprint != info.fingerprint) {
+        addTokenRisk(info, RISK_FINGERPRINT_CHANGED, "baska TLS parmak izi");
+        info.fingerprint = fingerprint;   // ayni sebeple tekrar tekrar puan eklenmesin
+    }
+
+    // Bulmacayi cozen IP ile cookie'yi kullanan IP ayni olmali
+    if (clientIp != info.issuedIp) {
+        addTokenRisk(info, RISK_IP_CHANGED, "baska IP");
+        info.issuedIp = clientIp;
+    }
+
+    // Davranis: sayfa acmadan dogrudan API
     std::string path = getPath(request);
-    bool isApi = path.rfind("/api/", 0) == 0;          // "/api/" ile mi basliyor?
+    bool isApi = path.rfind("/api/", 0) == 0;
     if (isApi && !info.visitedPage) {
-        info.flaggedAsBot = true;
-        return Verdict::Fake;
+        addTokenRisk(info, RISK_API_BEFORE_PAGE, "sayfadan once API");
+        info.visitedPage = true;           // ayni sebeple tekrar puan eklenmesin
     }
     if (!isApi) info.visitedPage = true;
 
+    // Hiz limiti
     auto now = Clock::now();
-    if (now - info.windowStart >= RATE_WINDOW) {                  // yeni pencere
+    if (now - info.windowStart >= RATE_WINDOW) {
         info.windowStart = now;
         info.requestCount = 0;
     }
     info.requestCount++;
-
-    if (info.requestCount > MAX_REQUESTS) {
-        info.flaggedAsBot = true;
-        return Verdict::Fake;
+    if (info.requestCount == MAX_REQUESTS + 1) {   // sadece limit ilk asildiginda
+        addTokenRisk(info, RISK_RATE_EXCEEDED, "cok hizli");
     }
 
-    return Verdict::Pass;
+    // Token'in birikmis riskini bu istegin raporuna ekle
+    if (info.risk > 0) {
+        risk.score += info.risk;
+        risk.reasons.insert(risk.reasons.end(), info.riskReasons.begin(), info.riskReasons.end());
+    }
+
+    // Token'in kendi riski orta seviyedeyse (orn. cookie baska IP'ye / araca tasinmis)
+    // token'a artik guvenmiyoruz: iptal et, bulmacayi yeniden (zor haliyle) cozsun.
+    // Riski cok yuksekse token'i silmiyoruz; o token'la gelen her sey sahte veri almaya devam eder.
+    if (info.risk >= RISK_HARD_CHALLENGE && info.risk < RISK_FAKE) {
+        tokens.erase(it);
+        return false;
+    }
+    return true;
 }
 
-std::string issueToken(TokenMap& tokens) {
+std::string issueToken(TokenMap& tokens, const std::string& clientIp, uint32_t difficulty) {
     removeExpiredTokens(tokens);
     std::string token = generateToken();
-    tokens[token] = TokenInfo{Clock::now(), Clock::now(), 0};
+    TokenInfo info;
+    info.createdAt = Clock::now();
+    info.difficulty = difficulty;
+    info.issuedIp = clientIp;
+    tokens[token] = info;
     return token;
 }
 
@@ -174,6 +231,13 @@ bool isBanned(const std::string& ip, IpMap& ips) {
 
 void banIp(const std::string& ip, IpMap& ips) {
     ips[ip].bannedUntil = Clock::now() + BAN_DURATION;
+}
+
+int recentChallenges(const std::string& ip, IpMap& ips) {
+    auto it = ips.find(ip);
+    if (it == ips.end()) return 0;
+    if (Clock::now() - it->second.windowStart >= CHALLENGE_WINDOW) return 0;   // pencere bitmis
+    return it->second.challengeCount;
 }
 
 bool recordChallenge(const std::string& ip, IpMap& ips) {

@@ -18,11 +18,11 @@ struct Stats {
     int passed            = 0;   // backend'e iletilen (temiz) istekler
     int honeypot          = 0;   // tuzaga dusenler
     int blockedUserAgent  = 0;   // kara listedeki araclar (curl, python...)
-    int suspiciousHeaders = 0;   // header puani yuksek olanlar
     int challengesIssued  = 0;   // verilen bulmaca sayisi
     int ipBans            = 0;   // yasaklanan IP sayisi
     int fakeResponses     = 0;   // sahte veri verilen istekler
-    int blockedFingerprint = 0;  // kara listedeki TLS parmak izi
+    int highRisk          = 0;   // risk >= RISK_FAKE (sahte veri)
+    int hardChallenges    = 0;   // risk orta seviyede, zor bulmaca verildi
 
     std::map<std::string, FingerprintInfo> fingerprints;   // parmak izi -> bilgi
 

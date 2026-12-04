@@ -19,7 +19,7 @@ std::string buildBadGatewayResponse() {
     return makeResponse(502, "Bad Gateway", "Backend'e ulasilamadi");
 }
 
-std::string buildChallengePage(const std::string& token) {
+std::string buildChallengePage(const std::string& token, uint32_t difficulty) {
     std::string html =
         "<html><body>Kontrol ediliyor...<script>"
         "function fnv1a(s) {"
@@ -32,7 +32,7 @@ std::string buildChallengePage(const std::string& token) {
         "}"
         "const c = '" + token + "';"
         "let n = 0;"
-        "while (fnv1a(c + n) % " + std::to_string(DIFFICULTY) + " !== 0) n++;"
+        "while (fnv1a(c + n) % " + std::to_string(difficulty) + " !== 0) n++;"
         "document.cookie = 'pass=' + c + ':' + n + '; max-age=30';"
         "location.reload();"
         "</script></body></html>";

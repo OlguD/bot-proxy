@@ -85,11 +85,11 @@ std::string buildStatsPage(const Stats& stats) {
         + row("Toplam istek", stats.totalRequests)
         + row("✅ Backend'e iletilen", stats.passed)
         + row("🧩 Verilen bulmaca", stats.challengesIssued)
+        + row("🧱 Zor bulmaca (orta risk)", stats.hardChallenges)
         + row("🍯 Tuzaga dusen", stats.honeypot)
         + row("🖕 Kara listedeki arac", stats.blockedUserAgent)
-        + row("🎭 Supheli header", stats.suspiciousHeaders)
+        + row("🎭 Yuksek risk", stats.highRisk)
         + row("🚫 IP yasagi", stats.ipBans)
-        + row("🔏 Kara listedeki TLS parmak izi", stats.blockedFingerprint)
         + row("🤡 Sahte veri verilen", stats.fakeResponses)
         + "</table>";
 

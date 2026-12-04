@@ -23,14 +23,16 @@ std::string describeRisk(const RiskReport& report);
 
 // ---------------------------------------------------------------------------
 // Token'lar
+//
+// Token'in kendisi imzali ve her seyi icinde tasiyor (ne zaman, zorluk, IP izi,
+// TLS izi). Proxy'nin token'i dogrulamak icin hicbir sey hatirlamasina gerek yok.
+//
+// Bellekte sadece DAVRANIS hafizasi tutuluyor: hiz sayaci, sayfa acti mi,
+// birikmis risk. Bu kaybolursa (yeniden baslatma) token gecersiz olmaz,
+// sadece sayaclar sifirlanir.
 // ---------------------------------------------------------------------------
-struct TokenInfo {
-    Clock::time_point createdAt;
-    uint32_t difficulty = 0;            // bu bulmacanin zorlugu
-
-    std::string issuedIp;               // bulmaca hangi IP'ye verildi
-    std::string fingerprint;            // ilk kullanildigi TLS parmak izi
-
+struct TokenActivity {
+    Clock::time_point firstSeen;
     Clock::time_point windowStart{};
     int requestCount = 0;
     bool visitedPage = false;           // bu token ile hic sayfa acildi mi?
@@ -38,19 +40,23 @@ struct TokenInfo {
     std::vector<std::string> riskReasons;
 };
 
-using TokenMap = std::map<std::string, TokenInfo>;
+using TokenMap = std::map<std::string, TokenActivity>;
 
 uint32_t fnv1a(const std::string& text);
 std::string generateToken();
 
 // Cookie'deki token'i inceler. Gecerliyse true dondurur ve token'la ilgili
 // risk sinyallerini (API'ye once gitme, hiz, IP / parmak izi degisimi) rapora ekler.
-// Token yok, sahte, suresi dolmus ya da cevabi yanlissa false dondurur.
+// Token yok, imzasi tutmuyor, suresi dolmus ya da cevabi yanlissa false dondurur.
 bool inspectToken(const std::string& request, const std::string& clientIp,
                   const std::string& fingerprint, TokenMap& tokens, RiskReport& risk);
 
-// Verilen zorlukta yeni bir bulmaca uretir, listeye kaydeder ve bulmacayi dondurur.
-std::string issueToken(TokenMap& tokens, const std::string& clientIp, uint32_t difficulty);
+// Yeni, imzali bir bulmaca token'i uretir. Hicbir sey saklamaz.
+std::string issueToken(const std::string& clientIp, const std::string& fingerprint,
+                       uint32_t difficulty);
+
+// Suresi dolmus token'larin davranis kayitlarini siler.
+void removeExpiredTokens(TokenMap& tokens);
 
 // ---------------------------------------------------------------------------
 // Istek inceleme

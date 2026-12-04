@@ -5,7 +5,7 @@
 CXX      = g++
 CXXFLAGS = -std=c++17 -Wall -Wextra -pthread
 LDLIBS   = -lssl -lcrypto
-SRCS     = main.cpp handler.cpp network.cpp http.cpp tls.cpp botcheck.cpp responses.cpp stats.cpp
+SRCS     = main.cpp handler.cpp network.cpp http.cpp tls.cpp signing.cpp botcheck.cpp responses.cpp stats.cpp
 
 # Mac (Homebrew): OpenSSL'in yerini brew'a soruyoruz. Linux'ta bos kalir, sistemdeki kullanilir.
 OPENSSL_DIR := $(shell brew --prefix openssl 2>/dev/null)

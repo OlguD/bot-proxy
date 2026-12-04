@@ -52,6 +52,9 @@ inline constexpr int BACKEND_TIMEOUT_SEC = 10;   // backend bu surede yanit verm
 // Eszamanlilik
 inline constexpr int MAX_CONNECTIONS = 200;   // ayni anda en fazla bu kadar baglanti
 
+// Token imzalama anahtari (yoksa otomatik uretilir; GitHub'a YUKLEME)
+inline constexpr const char* SECRET_FILE = "secret.key";
+
 // HTTPS (TLS)
 inline constexpr bool TLS_ENABLED    = true;                  // false: duz HTTP
 inline constexpr const char* CERT_FILE = "localhost.pem";      // mkcert localhost
@@ -60,5 +63,4 @@ inline constexpr const char* KEY_FILE  = "localhost-key.pem";
 // TLS parmak izi kara listesi. /__stats sayfasindaki "TLS parmak izleri" tablosundan
 // bot oldugu belli olanlari buraya kopyala.  Ornek: "e1d8b04eeb8ef3954ec4f49267a783ef"
 inline const std::set<std::string> BLOCKED_FINGERPRINTS = {
-    //"90a369ebd76665d3296677774ee22ea2"
 };

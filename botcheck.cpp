@@ -1,5 +1,7 @@
 #include "botcheck.hpp"
 #include "http.hpp"
+#include "signing.hpp"
+#include <ctime>
 #include <random>
 #include <algorithm>
 #include <cctype>
@@ -20,16 +22,6 @@ static std::string getCookieValue(const std::string& request, const std::string&
     return request.substr(start, end - start);
 }
 
-static void removeExpiredTokens(TokenMap& tokens) {
-    auto it = tokens.begin();
-    while (it != tokens.end()) {
-        if (Clock::now() - it->second.createdAt >= TOKEN_LIFETIME) {
-            it = tokens.erase(it);
-        } else {
-            ++it;
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Hash ve token
@@ -101,98 +93,164 @@ std::string describeRisk(const RiskReport& report) {
 }
 
 // Token'a kalici risk ekler: bu token'la gelen sonraki her istek de bu puani tasir.
-static void addTokenRisk(TokenInfo& info, int points, const std::string& reason) {
-    info.risk += points;
-    info.riskReasons.push_back(reason + " +" + std::to_string(points));
+static void addTokenRisk(TokenActivity& activity, int points, const std::string& reason) {
+    activity.risk += points;
+    activity.riskReasons.push_back(reason + " +" + std::to_string(points));
 }
 
 // ---------------------------------------------------------------------------
-// Token / proof-of-work / rate limit
+// Imzali token
+//
+// Bicim:  zaman-zorluk-ipIzi-tlsIzi-rastgele-imza
+// Ornek:  1733340000-1000000-a3f9c1e2-7b20d4aa-5e1f9c03-9c4e...b71a
+//
+// IP ve TLS parmak izini oldugu gibi degil, anahtarli bir hash'in ilk 8
+// karakteri olarak koyuyoruz: hem kisa, hem de cookie'yi goren biri IP'yi okuyamaz.
+// ---------------------------------------------------------------------------
+static std::string shortHash(const std::string& kind, const std::string& value) {
+    return hmacHex(kind + ":" + value).substr(0, 8);
+}
+
+struct SignedToken {
+    long long issuedAt = 0;   // Unix zamani (saniye)
+    uint32_t difficulty = 0;
+    std::string ipHash;
+    std::string fingerprintHash;
+};
+
+static std::string signPayload(const std::string& payload) {
+    return hmacHex(payload).substr(0, 32);   // 16 byte imza yeterli
+}
+
+// Token'i parcalarina ayirir ve imzayi dogrular.
+static bool parseAndVerify(const std::string& token, SignedToken& out) {
+    // "-" ile ayrilmis tam 6 parca bekliyoruz
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (true) {
+        size_t dash = token.find('-', start);
+        parts.push_back(token.substr(start, dash - start));
+        if (dash == std::string::npos) break;
+        start = dash + 1;
+    }
+    if (parts.size() != 6) return false;
+
+    // Imza, son parca haric her seyi kapsiyor
+    std::string payload = token.substr(0, token.rfind('-'));
+    if (!constantTimeEquals(signPayload(payload), parts[5])) return false;
+
+    // Imza tuttu: icerik bizim urettigimiz gibi, guvenle okuyabiliriz
+    try {
+        out.issuedAt = std::stoll(parts[0]);
+        out.difficulty = (uint32_t)std::stoul(parts[1]);
+    } catch (...) {
+        return false;
+    }
+    out.ipHash = parts[2];
+    out.fingerprintHash = parts[3];
+    return out.difficulty > 0;
+}
+
+std::string issueToken(const std::string& clientIp, const std::string& fingerprint,
+                       uint32_t difficulty) {
+    std::string payload = std::to_string((long long)std::time(nullptr)) + "-" +
+                          std::to_string(difficulty) + "-" +
+                          shortHash("ip", clientIp) + "-" +
+                          shortHash("fp", fingerprint) + "-" +
+                          randomHex(4);
+    return payload + "-" + signPayload(payload);
+}
+
+void removeExpiredTokens(TokenMap& tokens) {
+    auto it = tokens.begin();
+    while (it != tokens.end()) {
+        if (Clock::now() - it->second.firstSeen >= TOKEN_LIFETIME) {
+            it = tokens.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Token inceleme
 // ---------------------------------------------------------------------------
 bool inspectToken(const std::string& request, const std::string& clientIp,
                   const std::string& fingerprint, TokenMap& tokens, RiskReport& risk) {
-    std::string cookie = getCookieValue(request, "pass");   // "482917:1384721"
+    std::string cookie = getCookieValue(request, "pass");   // "<token>:<cevap>"
 
     size_t colon = cookie.find(':');
     if (colon == std::string::npos) return false;
 
-    std::string challenge = cookie.substr(0, colon);
+    std::string token = cookie.substr(0, colon);
     std::string answer = cookie.substr(colon + 1);
 
-    auto it = tokens.find(challenge);
-    if (it == tokens.end()) return false;                        // bu bulmacayi biz vermedik
+    SignedToken parsed;
+    if (!parseAndVerify(token, parsed)) return false;            // imza tutmuyor: sahte / degistirilmis
 
-    TokenInfo& info = it->second;
-    if (Clock::now() - info.createdAt >= TOKEN_LIFETIME) {       // suresi dolmus
-        tokens.erase(it);
-        return false;
-    }
+    long long age = (long long)std::time(nullptr) - parsed.issuedAt;
+    auto lifetime = std::chrono::duration_cast<std::chrono::seconds>(TOKEN_LIFETIME).count();
+    if (age < 0 || age >= lifetime) return false;                // suresi dolmus
 
-    if (fnv1a(challenge + answer) % info.difficulty != 0) {     // cevap yanlis
-        return false;
+    if (fnv1a(cookie.substr(0, colon) + answer) % parsed.difficulty != 0) {
+        return false;                                            // bulmacanin cevabi yanlis
     }
 
     // --- Token gecerli. Simdi token'in nasil kullanildigina bakiyoruz. ---
 
-    // Ilk kullanimda parmak izini kaydet; sonra degisirse cookie baska bir araca aktarilmis demektir
-    if (info.fingerprint.empty()) {
-        info.fingerprint = fingerprint;
-    } else if (fingerprint != info.fingerprint) {
-        addTokenRisk(info, RISK_FINGERPRINT_CHANGED, "baska TLS parmak izi");
-        info.fingerprint = fingerprint;   // ayni sebeple tekrar tekrar puan eklenmesin
+    // Tasinma sinyalleri: token'in icine gomulu izlerle karsilastir (bellek gerekmez)
+    int transferRisk = 0;
+    if (shortHash("ip", clientIp) != parsed.ipHash) {
+        addRisk(risk, RISK_IP_CHANGED, "baska IP");
+        transferRisk += RISK_IP_CHANGED;
+    }
+    if (shortHash("fp", fingerprint) != parsed.fingerprintHash) {
+        addRisk(risk, RISK_FINGERPRINT_CHANGED, "baska TLS parmak izi");
+        transferRisk += RISK_FINGERPRINT_CHANGED;
     }
 
-    // Bulmacayi cozen IP ile cookie'yi kullanan IP ayni olmali
-    if (clientIp != info.issuedIp) {
-        addTokenRisk(info, RISK_IP_CHANGED, "baska IP");
-        info.issuedIp = clientIp;
-    }
+    // Davranis hafizasi (yoksa olustur)
+    auto [it, isNew] = tokens.try_emplace(token);
+    TokenActivity& activity = it->second;
+    if (isNew) activity.firstSeen = Clock::now();
 
     // Davranis: sayfa acmadan dogrudan API
     std::string path = getPath(request);
     bool isApi = path.rfind("/api/", 0) == 0;
-    if (isApi && !info.visitedPage) {
-        addTokenRisk(info, RISK_API_BEFORE_PAGE, "sayfadan once API");
-        info.visitedPage = true;           // ayni sebeple tekrar puan eklenmesin
+    if (isApi && !activity.visitedPage) {
+        addTokenRisk(activity, RISK_API_BEFORE_PAGE, "sayfadan once API");
+        activity.visitedPage = true;       // ayni sebeple tekrar puan eklenmesin
     }
-    if (!isApi) info.visitedPage = true;
+    if (!isApi) activity.visitedPage = true;
 
     // Hiz limiti
     auto now = Clock::now();
-    if (now - info.windowStart >= RATE_WINDOW) {
-        info.windowStart = now;
-        info.requestCount = 0;
+    if (now - activity.windowStart >= RATE_WINDOW) {
+        activity.windowStart = now;
+        activity.requestCount = 0;
     }
-    info.requestCount++;
-    if (info.requestCount == MAX_REQUESTS + 1) {   // sadece limit ilk asildiginda
-        addTokenRisk(info, RISK_RATE_EXCEEDED, "cok hizli");
+    activity.requestCount++;
+    if (activity.requestCount == MAX_REQUESTS + 1) {   // sadece limit ilk asildiginda
+        addTokenRisk(activity, RISK_RATE_EXCEEDED, "cok hizli");
     }
 
-    // Token'in birikmis riskini bu istegin raporuna ekle
-    if (info.risk > 0) {
-        risk.score += info.risk;
-        risk.reasons.insert(risk.reasons.end(), info.riskReasons.begin(), info.riskReasons.end());
+    // Token'in birikmis davranis riskini bu istegin raporuna ekle
+    if (activity.risk > 0) {
+        risk.score += activity.risk;
+        risk.reasons.insert(risk.reasons.end(), activity.riskReasons.begin(),
+                            activity.riskReasons.end());
     }
 
     // Token'in kendi riski orta seviyedeyse (orn. cookie baska IP'ye / araca tasinmis)
-    // token'a artik guvenmiyoruz: iptal et, bulmacayi yeniden (zor haliyle) cozsun.
-    // Riski cok yuksekse token'i silmiyoruz; o token'la gelen her sey sahte veri almaya devam eder.
-    if (info.risk >= RISK_HARD_CHALLENGE && info.risk < RISK_FAKE) {
+    // token'a artik guvenmiyoruz: bulmacayi yeniden (zor haliyle) cozsun.
+    // Riski cok yuksekse davranis kaydini silmiyoruz; o token'la gelen her sey
+    // sahte veri almaya devam eder.
+    int tokenRisk = transferRisk + activity.risk;
+    if (tokenRisk >= RISK_HARD_CHALLENGE && tokenRisk < RISK_FAKE) {
         tokens.erase(it);
         return false;
     }
     return true;
-}
-
-std::string issueToken(TokenMap& tokens, const std::string& clientIp, uint32_t difficulty) {
-    removeExpiredTokens(tokens);
-    std::string token = generateToken();
-    TokenInfo info;
-    info.createdAt = Clock::now();
-    info.difficulty = difficulty;
-    info.issuedIp = clientIp;
-    tokens[token] = info;
-    return token;
 }
 
 // ---------------------------------------------------------------------------

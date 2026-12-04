@@ -11,7 +11,7 @@ BROWSER=(
 )
 
 page=$(curl -s "${BROWSER[@]}" "$URL/")
-c=$(echo "$page" | grep -o "const c = '[0-9]*'" | grep -o "[0-9]\+")
+c=$(echo "$page" | sed -n "s/.*const c = '\([^']*\)'.*/\1/p")
 d=$(echo "$page" | grep -o "% [0-9]* !==" | grep -o "[0-9]\+")
 [ -z "$c" ] && { echo "HATA: bulmaca alinamadi: $page"; exit 1; }
 a=$(python3 - "$c" "$d" <<'PY'

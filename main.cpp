@@ -2,6 +2,7 @@
 #include "network.hpp"
 #include "handler.hpp"
 #include "tls.hpp"
+#include "signing.hpp"
 
 #include <iostream>
 #include <thread>
@@ -17,6 +18,8 @@ int main() {
     // Tum thread'lerin ortak verisi. main hic bitmedigi icin
     // thread'ler calistigi surece bu nesne yasamaya devam ediyor.
     static ProxyState state;
+
+    if (!loadSecret(SECRET_FILE)) return 1;
 
     if (TLS_ENABLED) {
         state.tls = createTlsContext(CERT_FILE, KEY_FILE);

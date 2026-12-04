@@ -87,7 +87,8 @@ static Decision decide(const std::string& request, const std::string& clientIp,
             logEvent(stats, "🧱", clientIp, describeRisk(risk) + " -> zor bulmaca");
         }
         stats.challengesIssued++;
-        std::string token = issueToken(state.tokens, clientIp, difficulty);
+        removeExpiredTokens(state.tokens);
+        std::string token = issueToken(clientIp, fingerprint, difficulty);
         return {false, buildChallengePage(token, difficulty)};
     }
 

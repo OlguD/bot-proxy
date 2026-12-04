@@ -19,7 +19,7 @@ BROWSER=(
 get_token() {
     local page challenge difficulty
     page=$(curl -s "${BROWSER[@]}" "$URL/")
-    challenge=$(echo "$page" | grep -o "const c = '[0-9]*'" | grep -o "[0-9]\+")
+    challenge=$(echo "$page" | sed -n "s/.*const c = '\([^']*\)'.*/\1/p")
     difficulty=$(echo "$page" | grep -o "% [0-9]* !==" | grep -o "[0-9]\+")
     if [ -z "$challenge" ]; then
         echo "HATA: bulmaca alinamadi. Gelen yanit: $page" >&2

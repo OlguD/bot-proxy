@@ -29,6 +29,7 @@ struct Config {
     std::string certFile = "localhost.pem";
     std::string keyFile = "localhost-key.pem";
     std::string secretFile = "secret.key";
+    std::string dashboardFile = "dashboard.html";
     bool redisEnabled = true;            // kapaliysa her sey bellekte
     std::string redisHost = "127.0.0.1";
     int redisPort = 6379;

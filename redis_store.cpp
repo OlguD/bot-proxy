@@ -102,3 +102,44 @@ std::optional<long long> redisGetNumber(const std::string& key) {
     freeReplyObject(reply);
     return value;
 }
+
+std::optional<std::vector<std::pair<std::string, long long>>> redisListWithTtl(
+        const std::string& pattern, int limit) {
+    if (!ensureConnected()) return std::nullopt;
+
+    std::vector<std::pair<std::string, long long>> result;
+    std::string cursor = "0";
+    do {
+        auto* reply = static_cast<redisReply*>(
+            redisCommand(context, "SCAN %s MATCH %s COUNT 100", cursor.c_str(), pattern.c_str()));
+        if (!reply) {
+            std::cout << "⚠️  Redis baglantisi koptu, bellege donuluyor" << std::endl;
+            redisFree(context);
+            context = nullptr;
+            return std::nullopt;
+        }
+        if (reply->type != REDIS_REPLY_ARRAY || reply->elements != 2) {
+            freeReplyObject(reply);
+            return std::nullopt;
+        }
+        cursor = reply->element[0]->str;
+        redisReply* keys = reply->element[1];
+        for (size_t i = 0; i < keys->elements && result.size() < (size_t)limit; i++) {
+            std::string key = keys->element[i]->str;
+            auto* ttlReply = static_cast<redisReply*>(redisCommand(context, "TTL %s", key.c_str()));
+            long long ttl = (ttlReply && ttlReply->type == REDIS_REPLY_INTEGER) ? ttlReply->integer : -1;
+            if (ttlReply) freeReplyObject(ttlReply);
+            if (ttl > 0) result.push_back({key, ttl});
+        }
+        freeReplyObject(reply);
+    } while (cursor != "0" && result.size() < (size_t)limit);
+
+    return result;
+}
+
+bool redisDelete(const std::string& key) {
+    redisReply* reply = run("DEL %s", key);
+    if (!reply) return false;
+    freeReplyObject(reply);
+    return true;
+}

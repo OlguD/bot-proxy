@@ -70,7 +70,8 @@ request
 | `http.hpp/.cpp` | Header parsing / editing, building responses |
 | `botcheck.hpp/.cpp` | Tokens, proof-of-work, rate limits, honeypot, header score, IP bans |
 | `responses.hpp/.cpp` | Responses the proxy generates itself (403, 404, fake data, puzzle page) |
-| `stats.hpp/.cpp` | Counters, event log, `/__stats` page |
+| `stats.hpp/.cpp` | Counters, event log, `/__stats` page, timeline/JSON for the dashboard |
+| `dashboard.html` | The live dashboard UI (`/__dashboard`), served straight from disk |
 
 ## Build
 
@@ -166,6 +167,24 @@ invalidate every outstanding token.
 
 All events are also appended to `proxy.log`.
 
+## Dashboard
+
+`https://localhost:8443/__dashboard` (reachable from `127.0.0.1` only, same as
+`/__stats`) is a live web UI: a 30-minute timeline of outcomes, a breakdown of
+why requests got flagged, the noisiest IPs, active bans, TLS fingerprints, and
+a live event feed. It polls `GET /__stats.json` every 2 seconds; that endpoint
+is also localhost-only and returns the full snapshot as JSON.
+
+Bans can be lifted straight from the dashboard ("Yasagi kaldir" button), which
+calls `POST /__api/unban` with `ip=<address>` in the body. That endpoint
+requires an `X-BotProxy-Admin: 1` header: a page on another site can make your
+browser submit a form to `localhost:8443`, but it cannot attach a custom
+header to that form, so the header's presence proves the request came from the
+dashboard's own `fetch()` call rather than a forged cross-site form (CSRF).
+
+The old `/__stats` HTML page is unchanged and still used by the bash test
+scripts.
+
 ### Using TLS fingerprints
 
 Fingerprint databases go stale quickly, so build your own list:
@@ -189,13 +208,22 @@ With a backend and the proxy running:
 ./test_all.sh https://localhost:8443         # every layer, then prints stats
 ./test_behavior.sh https://localhost:8443    # page-first vs API-first
 ./test_keepalive.sh https://localhost:8443   # keep-alive backend, large cookies, POST bodies
+./test_dashboard.sh https://localhost:8443   # /__dashboard, /__stats.json, /__api/unban
 ```
 
 `test_all.sh` ends with the honeypot test, which bans your own IP for
 `BAN_DURATION`. Restart the proxy (or wait) before running another script.
+`test_dashboard.sh` bans and then unbans itself, so it can be run repeatedly.
 
 The scripts use `curl`. If you blocklist curl's TLS fingerprint, the scripts
 will be detected as bots too, which is expected.
+
+Unit tests (no running proxy, backend, Redis or certificate needed) live in
+`tests/tests.cpp` and cover individual functions in isolation:
+
+```bash
+make test
+```
 
 ## Limitations
 

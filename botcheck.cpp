@@ -340,3 +340,38 @@ bool recordChallenge(const std::string& ip, IpMap& ips) {
     }
     return false;
 }
+
+std::vector<std::pair<std::string, int>> listActiveBans(IpMap& ips) {
+    std::vector<std::pair<std::string, int>> result;
+    std::set<std::string> seen;
+
+    if (config().redisEnabled) {
+        std::string prefix = config().redisPrefix + "ban:";
+        if (auto entries = redisListWithTtl(prefix + "*", 200)) {
+            for (const auto& [key, ttl] : *entries) {
+                if (key.rfind(prefix, 0) != 0) continue;   // beklenmedik anahtar, atla
+                std::string ip = key.substr(prefix.size());
+                if (seen.insert(ip).second) {
+                    result.push_back({ip, (int)ttl});
+                }
+            }
+        }
+    }
+
+    auto now = Clock::now();
+    for (const auto& [ip, info] : ips) {
+        if (now >= info.bannedUntil) continue;             // suresi dolmus
+        if (!seen.insert(ip).second) continue;             // Redis'ten zaten geldi
+        int secondsLeft = (int)std::chrono::duration_cast<Seconds>(info.bannedUntil - now).count();
+        result.push_back({ip, secondsLeft});
+    }
+    return result;
+}
+
+void unbanIp(const std::string& ip, IpMap& ips) {
+    if (config().redisEnabled) {
+        redisDelete(banKey(ip));
+        redisDelete(challengeKey(ip));
+    }
+    ips.erase(ip);
+}

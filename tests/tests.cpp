@@ -6,6 +6,7 @@
 #include "../botcheck.hpp"
 #include "../signing.hpp"
 #include "../goodbot.hpp"
+#include "../stats.hpp"
 
 #include <iostream>
 #include <fstream>
@@ -410,6 +411,97 @@ static void testCheckGoodBotClaim() {
 }
 
 // ---------------------------------------------------------------------------
+// http.hpp: jsonEscape
+// ---------------------------------------------------------------------------
+static void testJsonEscape() {
+    CHECK_EQ(jsonEscape("abc"), std::string("abc"));
+    CHECK_EQ(jsonEscape("a\"b"), std::string("a\\\"b"));
+    CHECK_EQ(jsonEscape("a\\b"), std::string("a\\\\b"));
+    CHECK_EQ(jsonEscape("a\nb"), std::string("a\\nb"));
+    CHECK_EQ(jsonEscape("a\tb"), std::string("a\\tb"));
+    CHECK_EQ(jsonEscape(std::string("a\x01" "b")), std::string("a\\u0001b"));
+    // Gecerli UTF-8 (emoji dahil) oldugu gibi kalmali
+    CHECK_EQ(jsonEscape("ğüş 🖕"), std::string("ğüş 🖕"));
+}
+
+// ---------------------------------------------------------------------------
+// stats.cpp: zaman serisi
+// ---------------------------------------------------------------------------
+static void testTimeline() {
+    Stats stats;
+
+    // Ayni dilime iki kayit -> o dilimde 2
+    recordOutcomeAt(stats, Outcome::Passed, 1000);
+    recordOutcomeAt(stats, Outcome::Passed, 1005);   // ayni 10 sn'lik dilim (1000-1009)
+    long long bucket1000 = 1000 / TIMELINE_BUCKET_SECONDS;
+    CHECK_EQ(stats.timeline[bucket1000 % TIMELINE_BUCKETS].passed, 2);
+
+    // 10 sn sonrasina kayit -> yeni dilim
+    recordOutcomeAt(stats, Outcome::Fake, 1010);
+    long long bucket1010 = 1010 / TIMELINE_BUCKET_SECONDS;
+    CHECK(bucket1010 != bucket1000);
+    CHECK_EQ(stats.timeline[bucket1010 % TIMELINE_BUCKETS].fake, 1);
+    CHECK_EQ(stats.timeline[bucket1000 % TIMELINE_BUCKETS].passed, 2);   // eski dilim hala duruyor
+
+    // 5 dakika (300 sn = 30 dilim) atlayinca aradaki dilimler sifir
+    recordOutcomeAt(stats, Outcome::Blocked, 1010 + 300);
+    long long midBucket = (1010 + 150) / TIMELINE_BUCKET_SECONDS;   // araya giren bir dilim
+    const TimelineBucket& mid = stats.timeline[midBucket % TIMELINE_BUCKETS];
+    CHECK_EQ(mid.passed, 0);
+    CHECK_EQ(mid.challenge, 0);
+    CHECK_EQ(mid.hardChallenge, 0);
+    CHECK_EQ(mid.fake, 0);
+    CHECK_EQ(mid.blocked, 0);
+}
+
+static void testStripRiskSuffix() {
+    CHECK_EQ(stripRiskSuffix("header'lar +50"), std::string("header'lar"));
+    CHECK_EQ(stripRiskSuffix("baska TLS parmak izi +50"), std::string("baska TLS parmak izi"));
+    CHECK_EQ(stripRiskSuffix("honeypot"), std::string("honeypot"));   // sonek yok
+}
+
+// ---------------------------------------------------------------------------
+// stats.cpp: buildStatsJson gecerli JSON uretiyor mu?
+// Tam bir JSON ayristirici yazmiyoruz: tirnak/parantez dengesini sayarak
+// basit bir yapisal kontrol yapiyoruz.
+// ---------------------------------------------------------------------------
+static bool jsonStructurallySane(const std::string& text) {
+    int depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    for (char c : text) {
+        if (inString) {
+            if (escaped) { escaped = false; continue; }
+            if (c == '\\') { escaped = true; continue; }
+            if (c == '"') inString = false;
+            continue;
+        }
+        if (c == '"') { inString = true; continue; }
+        if (c == '{' || c == '[') depth++;
+        if (c == '}' || c == ']') depth--;
+        if (depth < 0) return false;
+    }
+    return !inString && depth == 0;
+}
+
+static void testBuildStatsJson() {
+    Stats stats;
+    recordFingerprint(stats, "abc123", "Tuhaf UA \"ile\" ve \\ ters egik cizgi");
+    stats.recentEvents.push_front("olay \"tirnakli\" ve \\ ters egik cizgili");   // logEvent() cagirmadan (dosyaya yazmasin)
+    recordOutcome(stats, Outcome::Fake);
+    recordReason(stats, "header'lar +50");
+    recordBadIp(stats, "1.2.3.4");
+
+    std::string json = buildStatsJson(stats, 3, {{"5.6.7.8", 12}});
+
+    CHECK(jsonStructurallySane(json));
+    CHECK(json.find("\\\"ile\\\"") != std::string::npos);     // tirnak kacirilmis
+    CHECK(json.find("\\\\") != std::string::npos);            // ters egik cizgi kacirilmis
+    CHECK(json.find("\"activeConnections\":3") != std::string::npos);
+    CHECK(json.find("\"ip\":\"5.6.7.8\"") != std::string::npos);
+}
+
+// ---------------------------------------------------------------------------
 int main() {
     loadSecret("/tmp/botproxy_test_secret.key");
 
@@ -434,6 +526,11 @@ int main() {
 
     testHostnameInDomain();
     testCheckGoodBotClaim();
+
+    testJsonEscape();
+    testTimeline();
+    testStripRiskSuffix();
+    testBuildStatsJson();
 
     std::cout << g_total << " test, " << g_failures << " hata" << std::endl;
     return g_failures == 0 ? 0 : 1;

@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bot-proxy panel</title>
+<style>
+:root {
+  --bg: #0b0d10;
+  --panel: #14171c;
+  --border: #262b33;
+  --text: #e6e8eb;
+  --muted: #8a919c;
+  --green: #3ddc84;
+  --purple: #a78bfa;
+  --orange: #f5a524;
+  --red: #f3515e;
+  --gray: #6b7280;
+  --darkred: #b91c1c;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --border: #dde1e6;
+    --text: #1b1f24;
+    --muted: #5b6270;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  padding: 20px;
+}
+.error-banner {
+  background: var(--darkred);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.brand { font-size: 20px; font-weight: 700; }
+.badge {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+}
+.badge-green { color: var(--green); border-color: var(--green); }
+.badge-red   { color: var(--red); border-color: var(--red); }
+.badge-gray  { color: var(--muted); border-color: var(--border); }
+.topbar > span:not(.badge) { color: var(--muted); font-size: 13px; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.card-label { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+.card-value { font-size: 26px; font-weight: 700; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+.panel h3 { margin: 0 0 12px; font-size: 14px; color: var(--muted); font-weight: 600; }
+
+.charts {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 14px;
+  margin-bottom: 20px;
+  align-items: start;
+}
+.charts .panel { margin-bottom: 0; }
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.columns .panel { margin-bottom: 0; }
+
+.reason-row {
+  display: grid;
+  grid-template-columns: 170px 1fr 50px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.reason-label { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reason-bar-wrap { background: var(--border); border-radius: 6px; height: 10px; overflow: hidden; }
+.reason-bar { background: var(--red); height: 100%; }
+.reason-count { text-align: right; color: var(--muted); }
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.list-row:last-child { border-bottom: none; }
+.mono { font-family: "SF Mono", Menlo, Consolas, monospace; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.count { color: var(--muted); white-space: nowrap; }
+.tag {
+  color: var(--muted);
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.btn-unban, .btn-copy {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-unban:hover, .btn-copy:hover { border-color: var(--muted); }
+
+.events {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.event-row { padding: 3px 0; white-space: pre-wrap; word-break: break-all; }
+.ev-red     { color: var(--red); }
+.ev-orange  { color: var(--orange); }
+.ev-darkred { color: var(--darkred); }
+.ev-gray    { color: var(--muted); }
+.ev-green   { color: var(--green); }
+
+.empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
+@media (max-width: 900px) {
+  .cards { grid-template-columns: repeat(2, 1fr); }
+  .charts { grid-template-columns: 1fr; }
+  .columns { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div id="errorBanner" class="error-banner" hidden>Proxy'ye ulasilamiyor, tekrar deneniyor...</div>
+
+<header class="topbar">
+  <div class="brand">bot-proxy</div>
+  <span id="redisBadge" class="badge badge-gray">Redis: ...</span>
+  <span id="uptime">Calisma suresi: ...</span>
+  <span id="activeConn">0 aktif baglanti</span>
+  <span id="lastUpdate"></span>
+</header>
+
+<section class="cards">
+  <div class="card">
+    <div class="card-label">Toplam istek</div>
+    <div class="card-value" id="cardRequests">0</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Gecen oran</div>
+    <div class="card-value" id="cardPassRate">0%</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Sahte veri verilen</div>
+    <div class="card-value" id="cardFake">0</div>
+  </div>
+  <div class="card">
+    <div class="card-label">Aktif yasak</div>
+    <div class="card-value" id="cardBans">0</div>
+  </div>
+</section>
+
+<section class="charts">
+  <div class="panel">
+    <h3>Zaman (son 30 dakika)</h3>
+    <canvas id="timelineChart" height="110"></canvas>
+  </div>
+  <div class="panel">
+    <h3>Karar dagilimi</h3>
+    <canvas id="outcomeChart"></canvas>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Neden yakalandi?</h3>
+  <div id="reasonsBars"></div>
+</section>
+
+<section class="columns">
+  <div class="panel">
+    <h3>En suphheli IP'ler</h3>
+    <div id="topIpsList"></div>
+  </div>
+  <div class="panel">
+    <h3>Aktif yasaklar</h3>
+    <div id="bansList"></div>
+  </div>
+  <div class="panel">
+    <h3>TLS parmak izleri</h3>
+    <div id="fingerprintsList"></div>
+  </div>
+</section>
+
+<section class="panel">
+  <h3>Canli olaylar</h3>
+  <div id="eventsList" class="events"></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+// GUVENLIK: Sunucudan gelen hicbir metin (IP, User-Agent, yol, olay metni) innerHTML
+// ile basilmaz; saldirgandan gelebilir. Hep textContent / createElement / .title
+// kullanilir (DOM metin ozellikleri hicbir zaman markup olarak yorumlanmaz).
+
+const REFRESH_MS = 2000;
+
+const COLORS = {
+  passed: getCssVar('--green'),
+  challenge: getCssVar('--purple'),
+  hardChallenge: getCssVar('--orange'),
+  fake: getCssVar('--red'),
+  blocked: getCssVar('--gray'),
+};
+
+function getCssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function numberTR(n) { return n.toLocaleString('tr-TR'); }
+
+function formatUptime(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h}s ${m}dk`;
+}
+
+function formatClock(unixSeconds) {
+  const d = new Date(unixSeconds * 1000);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function clearChildren(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// ---------------------------------------------------------------------------
+// Grafikler
+// ---------------------------------------------------------------------------
+let timelineChart = null;
+let outcomeChart = null;
+
+function timelineLabels(timeline) {
+  const labels = [];
+  const n = timeline.passed.length;
+  for (let i = 0; i < n; i++) {
+    labels.push(formatClock(timeline.endUnix - (n - 1 - i) * timeline.bucketSeconds));
+  }
+  return labels;
+}
+
+function ensureCharts(timeline) {
+  if (timelineChart) return;
+
+  const ctxTime = document.getElementById('timelineChart').getContext('2d');
+  timelineChart = new Chart(ctxTime, {
+    type: 'line',
+    data: {
+      labels: timelineLabels(timeline),
+      datasets: [
+        { label: 'Gecen', data: timeline.passed, borderColor: COLORS.passed, backgroundColor: COLORS.passed, pointRadius: 0, borderWidth: 2, tension: 0.15 },
+        { label: 'Bulmaca', data: timeline.challenge, borderColor: COLORS.challenge, backgroundColor: COLORS.challenge, pointRadius: 0, borderWidth: 2, tension: 0.15 },
+        { label: 'Zor bulmaca', data: timeline.hardChallenge, borderColor: COLORS.hardChallenge, backgroundColor: COLORS.hardChallenge, pointRadius: 0, borderWidth: 2, tension: 0.15 },
+        { label: 'Sahte veri', data: timeline.fake, borderColor: COLORS.fake, backgroundColor: COLORS.fake, pointRadius: 0, borderWidth: 2, tension: 0.15 },
+        { label: 'Engel', data: timeline.blocked, borderColor: COLORS.blocked, backgroundColor: COLORS.blocked, pointRadius: 0, borderWidth: 2, tension: 0.15 },
+      ],
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: { ticks: { maxTicksLimit: 8, color: getCssVar('--muted') }, grid: { color: getCssVar('--border') } },
+        y: { beginAtZero: true, ticks: { color: getCssVar('--muted'), precision: 0 }, grid: { color: getCssVar('--border') } },
+      },
+      plugins: { legend: { labels: { color: getCssVar('--text') } } },
+    },
+  });
+
+  const ctxOutcome = document.getElementById('outcomeChart').getContext('2d');
+  outcomeChart = new Chart(ctxOutcome, {
+    type: 'doughnut',
+    data: {
+      labels: ['Gecen', 'Bulmaca', 'Zor bulmaca', 'Sahte veri', 'Engel'],
+      datasets: [{
+        data: [0, 0, 0, 0, 0],
+        backgroundColor: [COLORS.passed, COLORS.challenge, COLORS.hardChallenge, COLORS.fake, COLORS.blocked],
+        borderWidth: 0,
+      }],
+    },
+    options: {
+      responsive: true,
+      animation: false,
+      plugins: { legend: { position: 'bottom', labels: { color: getCssVar('--text') } } },
+    },
+  });
+}
+
+function updateCharts(data) {
+  ensureCharts(data.timeline);
+
+  timelineChart.data.labels = timelineLabels(data.timeline);
+  timelineChart.data.datasets[0].data = data.timeline.passed;
+  timelineChart.data.datasets[1].data = data.timeline.challenge;
+  timelineChart.data.datasets[2].data = data.timeline.hardChallenge;
+  timelineChart.data.datasets[3].data = data.timeline.fake;
+  timelineChart.data.datasets[4].data = data.timeline.blocked;
+  timelineChart.update('none');
+
+  outcomeChart.data.datasets[0].data = [
+    data.totals.passed, data.totals.challenges, data.totals.hardChallenges,
+    data.totals.fake, data.totals.blocked,
+  ];
+  outcomeChart.update('none');
+}
+
+// ---------------------------------------------------------------------------
+// Ust serit ve ozet kartlari
+// ---------------------------------------------------------------------------
+function renderTopBar(data) {
+  const badge = document.getElementById('redisBadge');
+  if (data.redis === 'connected') {
+    badge.textContent = 'Redis: bagli';
+    badge.className = 'badge badge-green';
+  } else if (data.redis === 'disabled') {
+    badge.textContent = 'Redis: kapali';
+    badge.className = 'badge badge-gray';
+  } else {
+    badge.textContent = 'Redis: ULASILAMIYOR';
+    badge.className = 'badge badge-red';
+  }
+  document.getElementById('uptime').textContent = 'Calisma suresi: ' + formatUptime(data.uptimeSeconds);
+  document.getElementById('activeConn').textContent = numberTR(data.activeConnections) + ' aktif baglanti';
+  document.getElementById('lastUpdate').textContent = 'Son guncelleme: ' + new Date().toLocaleTimeString('tr-TR');
+}
+
+function renderCards(data) {
+  document.getElementById('cardRequests').textContent = numberTR(data.totals.requests);
+  const rate = data.totals.requests > 0 ? (data.totals.passed / data.totals.requests * 100) : 0;
+  document.getElementById('cardPassRate').textContent = rate.toFixed(1).replace('.', ',') + '%';
+  document.getElementById('cardFake').textContent = numberTR(data.totals.fake);
+  document.getElementById('cardBans').textContent = numberTR(data.bans.length);
+}
+
+// ---------------------------------------------------------------------------
+// Neden yakalandi?
+// ---------------------------------------------------------------------------
+function renderReasons(data) {
+  const container = document.getElementById('reasonsBars');
+  clearChildren(container);
+  if (data.reasons.length === 0) {
+    container.appendChild(el('div', 'empty', 'Henuz veri yok'));
+    return;
+  }
+  const max = data.reasons[0].count;
+  for (const r of data.reasons) {
+    const row = el('div', 'reason-row');
+    row.appendChild(el('div', 'reason-label', r.reason));
+    const barWrap = el('div', 'reason-bar-wrap');
+    const bar = el('div', 'reason-bar');
+    bar.style.width = (max > 0 ? (r.count / max * 100) : 0) + '%';
+    barWrap.appendChild(bar);
+    row.appendChild(barWrap);
+    row.appendChild(el('span', 'reason-count', numberTR(r.count)));
+    container.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// En suphheli IP'ler
+// ---------------------------------------------------------------------------
+function renderTopIps(data) {
+  const container = document.getElementById('topIpsList');
+  clearChildren(container);
+  if (data.topIps.length === 0) {
+    container.appendChild(el('div', 'empty', 'Henuz veri yok'));
+    return;
+  }
+  for (const item of data.topIps) {
+    const row = el('div', 'list-row');
+    row.appendChild(el('span', 'mono', item.ip));
+    row.appendChild(el('span', 'count', numberTR(item.count)));
+    container.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Aktif yasaklar
+// ---------------------------------------------------------------------------
+function renderBans(data) {
+  const container = document.getElementById('bansList');
+  clearChildren(container);
+  if (data.bans.length === 0) {
+    container.appendChild(el('div', 'empty', 'Aktif yasak yok'));
+    return;
+  }
+  for (const ban of data.bans) {
+    const row = el('div', 'list-row');
+    row.appendChild(el('span', 'mono', ban.ip));
+    row.appendChild(el('span', 'count', ban.secondsLeft + ' sn'));
+    const btn = el('button', 'btn-unban', 'Yasagi kaldir');
+    btn.addEventListener('click', () => unban(ban.ip));
+    row.appendChild(btn);
+    container.appendChild(row);
+  }
+}
+
+function unban(ip) {
+  if (!confirm("Yasak kaldirilsin mi? " + ip)) return;
+  fetch('/__api/unban', {
+    method: 'POST',
+    headers: {
+      'X-BotProxy-Admin': '1',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'ip=' + encodeURIComponent(ip),
+  }).then(poll).catch(() => {});
+}
+
+// ---------------------------------------------------------------------------
+// TLS parmak izleri
+// ---------------------------------------------------------------------------
+function tagForUserAgent(ua) {
+  const lower = ua.toLowerCase();
+  if (lower.includes('chrome'))  return 'Chrome';
+  if (lower.includes('firefox')) return 'Firefox';
+  if (lower.includes('safari'))  return 'Safari';
+  if (lower.includes('curl'))    return 'curl';
+  if (lower.includes('python'))  return 'python';
+  return 'diger';
+}
+
+function renderFingerprints(data) {
+  const container = document.getElementById('fingerprintsList');
+  clearChildren(container);
+  if (data.fingerprints.length === 0) {
+    container.appendChild(el('div', 'empty', 'Henuz veri yok'));
+    return;
+  }
+  for (const fp of data.fingerprints) {
+    const row = el('div', 'list-row');
+
+    const hashSpan = el('span', 'mono', fp.hash.substring(0, 8));
+    hashSpan.title = fp.hash + '\n' + fp.userAgent;   // .title metin ozelligidir, markup calismaz
+    row.appendChild(hashSpan);
+
+    row.appendChild(el('span', 'count', numberTR(fp.count)));
+    row.appendChild(el('span', 'tag', tagForUserAgent(fp.userAgent)));
+
+    const copyBtn = el('button', 'btn-copy', 'Kopyala');
+    copyBtn.addEventListener('click', () => {
+      const line = 'blocked_fingerprint = ' + fp.hash;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(line).catch(() => {});
+      }
+    });
+    row.appendChild(copyBtn);
+
+    container.appendChild(row);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Canli olaylar
+// ---------------------------------------------------------------------------
+const EMOJI_CLASS = [
+  ['🎭', 'ev-red'], ['🤡', 'ev-red'],
+  ['🧱', 'ev-orange'],
+  ['🍯', 'ev-darkred'], ['🚫', 'ev-darkred'],
+  ['🖕', 'ev-gray'],
+  ['🔓', 'ev-green'],
+];
+
+function classForEvent(line) {
+  for (const [emoji, cls] of EMOJI_CLASS) {
+    if (line.includes(emoji)) return cls;
+  }
+  return '';
+}
+
+function renderEvents(data) {
+  const container = document.getElementById('eventsList');
+  clearChildren(container);
+  if (data.events.length === 0) {
+    container.appendChild(el('div', 'empty', 'Henuz olay yok'));
+    return;
+  }
+  for (const line of data.events) {
+    container.appendChild(el('div', 'event-row ' + classForEvent(line), line));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Veri cekme
+// ---------------------------------------------------------------------------
+function showError(show) {
+  document.getElementById('errorBanner').hidden = !show;
+}
+
+function render(data) {
+  renderTopBar(data);
+  renderCards(data);
+  updateCharts(data);
+  renderReasons(data);
+  renderTopIps(data);
+  renderBans(data);
+  renderFingerprints(data);
+  renderEvents(data);
+}
+
+function poll() {
+  return fetch('/__stats.json', { cache: 'no-store' })
+    .then(r => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(data => {
+      showError(false);
+      render(data);
+    })
+    .catch(() => {
+      showError(true);
+    });
+}
+
+let pollTimer = null;
+function schedule() {
+  if (pollTimer) clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => {
+    if (!document.hidden) poll();
+    schedule();
+  }, REFRESH_MS);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll();
+});
+
+poll();
+schedule();
+</script>
+</body>
+</html>

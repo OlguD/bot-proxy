@@ -6,6 +6,7 @@
 #include <map>
 #include <cstdint>
 #include <set>
+#include <utility>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -91,3 +92,10 @@ int recentChallenges(const std::string& ip, IpMap& ips);
 
 // Yeni bir bulmaca istegini kaydeder. Limit asildiysa IP'yi yasaklar ve true dondurur.
 bool recordChallenge(const std::string& ip, IpMap& ips);
+
+// Aktif yasakli IP'ler ve kalan saniyeleri. Redis acik ve ulasilabiliyorsa
+// Redis'ten, ek olarak bellekteki suresi dolmamis yasaklar. Her IP bir kez gecer.
+std::vector<std::pair<std::string, int>> listActiveBans(IpMap& ips);
+
+// Bir IP'nin yasagini (ve bulmaca sayacini) hem Redis'ten hem bellekten kaldirir.
+void unbanIp(const std::string& ip, IpMap& ips);

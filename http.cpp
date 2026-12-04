@@ -1,6 +1,7 @@
 #include "http.hpp"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 
 std::string toLower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(),
@@ -55,4 +56,38 @@ std::string makeResponse(int status, const std::string& statusText, const std::s
            "Content-Length: " + std::to_string(body.length()) + "\r\n"
            "Connection: close\r\n"
            "\r\n" + body;
+}
+
+std::string getMethod(const std::string& request) {
+    size_t end = request.find(' ');
+    if (end == std::string::npos) return "";
+    return request.substr(0, end);
+}
+
+std::string getBody(const std::string& request) {
+    size_t end = request.find("\r\n\r\n");
+    if (end == std::string::npos) return "";
+    return request.substr(end + 4);
+}
+
+std::string jsonEscape(const std::string& text) {
+    std::string out;
+    for (unsigned char c : text) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n";  break;
+            case '\r': out += "\\r";  break;
+            case '\t': out += "\\t";  break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += (char)c;
+                }
+        }
+    }
+    return out;
 }

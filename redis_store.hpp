@@ -10,6 +10,8 @@
 
 #include <string>
 #include <optional>
+#include <utility>
+#include <vector>
 
 // Acilista bir kez cagrilir. Baglanamazsa false dondurur (proxy yine de calisir).
 bool redisConnect(const std::string& host, int port);
@@ -29,3 +31,11 @@ std::optional<long long> redisIncrementWithExpiry(const std::string& key, int se
 
 // Sayacin degeri (yoksa 0).
 std::optional<long long> redisGetNumber(const std::string& key);
+
+// 'pattern'e uyan anahtarlari (KEYS degil, SCAN ile) ve TTL'lerini dondurur.
+// En fazla 'limit' kayit. Redis'e ulasilamazsa bos deger dondurur.
+std::optional<std::vector<std::pair<std::string, long long>>> redisListWithTtl(
+    const std::string& pattern, int limit);
+
+// Bir anahtari siler.
+bool redisDelete(const std::string& key);

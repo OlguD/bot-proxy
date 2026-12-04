@@ -3,6 +3,9 @@
 #include "config.hpp"     // DIFFICULTY
 #include "http.hpp"       // makeResponse
 
+#include <fstream>
+#include <sstream>
+
 std::string buildForbiddenResponse() {
     return makeResponse(403, "Forbidden", "🖕");
 }
@@ -37,4 +40,27 @@ std::string buildChallengePage(const std::string& token, uint32_t difficulty) {
         "location.reload();"
         "</script></body></html>";
     return makeResponse(200, "OK", html, "text/html; charset=utf-8");
+}
+
+std::string buildJsonResponse(const std::string& json) {
+    std::string response = makeResponse(200, "OK", json, "application/json; charset=utf-8");
+    return setHeader(response, "Cache-Control", "no-store");
+}
+
+std::string buildBadRequestResponse(const std::string& message) {
+    return makeResponse(400, "Bad Request", message);
+}
+
+std::string buildMethodNotAllowedResponse() {
+    return makeResponse(405, "Method Not Allowed", "Method Not Allowed");
+}
+
+std::string buildDashboardResponse(const std::string& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return makeResponse(404, "Not Found", "dashboard dosyasi bulunamadi: " + path);
+    }
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    return makeResponse(200, "OK", buffer.str(), "text/html; charset=utf-8");
 }

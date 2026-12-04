@@ -54,6 +54,7 @@ static bool applySetting(Config& c, const std::string& key, const std::string& v
         else if (key == "cert_file")             c.certFile = value;
         else if (key == "key_file")              c.keyFile = value;
         else if (key == "secret_file")           c.secretFile = value;
+        else if (key == "dashboard_file")        c.dashboardFile = value;
         else if (key == "redis_enabled")         c.redisEnabled = (value == "true" || value == "1");
         else if (key == "redis_host")            c.redisHost = value;
         else if (key == "redis_port")            c.redisPort = std::stoi(value);

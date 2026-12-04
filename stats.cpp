@@ -1,5 +1,7 @@
 #include "stats.hpp"
 #include "http.hpp"
+#include "redis_store.hpp"
+#include "config.hpp"
 
 #include <iostream>
 #include <fstream>
@@ -80,7 +82,8 @@ std::string buildStatsPage(const Stats& stats) {
         "td:last-child{text-align:right}"
         "</style></head><body>"
         "<h2>Proxy istatistikleri</h2>"
-        "<p>Calisma suresi: " + std::to_string(uptime) + " sn</p>"
+        "<p>Calisma suresi: " + std::to_string(uptime) + " sn &nbsp;|&nbsp; Redis: " +
+        std::string(!config().redisEnabled ? "kapali" : redisIsConnected() ? "bagli ✅" : "ULASILAMIYOR ⚠️ (bellek kullaniliyor)") + "</p>"
         "<table>"
         + row("Toplam istek", stats.totalRequests)
         + row("✅ Backend'e iletilen", stats.passed)

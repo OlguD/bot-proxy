@@ -53,18 +53,18 @@ static Decision decide(const std::string& request, const std::string& clientIp,
 
     RiskReport risk;
 
-    if (BLOCKED_FINGERPRINTS.count(fingerprint)) {
-        addRisk(risk, RISK_BLOCKED_FINGERPRINT, "kara liste parmak izi");
+    if (config().blockedFingerprints.count(fingerprint)) {
+        addRisk(risk, config().riskBlockedFingerprint, "kara liste parmak izi");
     }
-    addRisk(risk, headerSuspicionScore(request) * RISK_PER_HEADER_POINT, "header'lar");
-    addRisk(risk, recentChallenges(clientIp, state.ips) * RISK_PER_RECENT_CHALLENGE, "cok bulmaca");
+    addRisk(risk, headerSuspicionScore(request) * config().riskPerHeaderPoint, "header'lar");
+    addRisk(risk, recentChallenges(clientIp, state.ips) * config().riskPerRecentChallenge, "cok bulmaca");
 
     bool hasValidToken = inspectToken(request, clientIp, fingerprint, state.tokens, risk);
 
     // ---- Karar ----
 
     // 70+: bot. Sahte veri.
-    if (risk.score >= RISK_FAKE) {
+    if (risk.score >= config().riskFake) {
         stats.highRisk++;
         stats.fakeResponses++;
         logEvent(stats, "🎭", clientIp, describeRisk(risk) + " -> sahte veri " + path);
@@ -80,9 +80,9 @@ static Decision decide(const std::string& request, const std::string& clientIp,
             return {false, buildFakeResponse()};
         }
 
-        uint32_t difficulty = DIFFICULTY;
-        if (risk.score >= RISK_HARD_CHALLENGE) {
-            difficulty = HARD_DIFFICULTY;
+        uint32_t difficulty = config().difficulty;
+        if (risk.score >= config().riskHardChallenge) {
+            difficulty = config().hardDifficulty;
             stats.hardChallenges++;
             logEvent(stats, "🧱", clientIp, describeRisk(risk) + " -> zor bulmaca");
         }
@@ -98,6 +98,8 @@ static Decision decide(const std::string& request, const std::string& clientIp,
 }
 
 void handleClient(int clientSocket, std::string clientIp, ProxyState& state) {
+    useLatestConfig();   // bu baglanti boyunca hep ayni ayarlar kullanilacak
+
     Connection conn;
     conn.fd = clientSocket;
 

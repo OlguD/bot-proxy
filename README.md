@@ -56,7 +56,10 @@ request
 
 | File | Responsibility |
 |---|---|
-| `config.hpp` | All settings: ports, limits, durations, difficulty, blocklists |
+| `proxy.conf` | Runtime settings (hot-reloaded) |
+| `config.hpp/.cpp` | Default settings, config file parsing, hot reload |
+| `signing.hpp/.cpp` | Secret key, HMAC-SHA256, constant-time comparison |
+| `redis_store.hpp/.cpp` | IP bans and counters in Redis, with in-memory fallback |
 | `main.cpp` | Accept loop; one thread per connection |
 | `handler.hpp/.cpp` | Processes one connection; all bot checks run under a single mutex |
 | `network.hpp/.cpp` | Sockets, TLS handshake, full HTTP reading, forwarding to backend |
@@ -74,8 +77,10 @@ Requires a C++17 compiler and OpenSSL.
 # macOS
 brew install openssl
 
+brew install hiredis redis && brew services start redis
+
 # Ubuntu / Debian
-sudo apt install build-essential libssl-dev
+sudo apt install build-essential libssl-dev libhiredis-dev redis-server
 
 make
 ```
@@ -109,8 +114,44 @@ The Makefile finds Homebrew's OpenSSL automatically on macOS.
 4. Open `https://localhost:8443` in a browser. The puzzle is solved in the
    background and the backend's page appears.
 
-To run without HTTPS, set `TLS_ENABLED = false` in `config.hpp` and use
+To run without HTTPS, set `tls_enabled = false` in `proxy.conf` and use
 `http://localhost:8443`.
+
+## Configuration
+
+All settings live in `proxy.conf` (or pass another file: `./proxy my.conf`).
+Edit and save it while the proxy is running; it is reloaded within 2 seconds.
+If the file has an error, the proxy keeps the previous settings and logs the
+problem. Ports, TLS and the secret key are only read at startup.
+
+Decisions are based on a single **risk score**. Every signal adds points:
+
+| Score | Action |
+|---|---|
+| below `risk_hard_challenge` (30) | normal puzzle / pass |
+| `risk_hard_challenge` – `risk_fake` | 10× harder puzzle |
+| `risk_fake` (70) and above | fake data |
+
+Every decision is logged with its reasons, e.g.
+`risk 74: cok bulmaca +24, baska TLS parmak izi +50 -> sahte veri`.
+
+### Redis
+
+IP bans and per-IP puzzle counters are stored in Redis with expiring keys
+(`botproxy:ban:<ip>`, `botproxy:chal:<ip>`), so they survive restarts and are
+shared by every proxy that uses the same Redis. If Redis goes down the proxy logs
+a warning, switches to in-memory state and reconnects automatically. Set
+`redis_enabled = false` to keep everything in memory.
+
+### Signed tokens
+
+Puzzle tokens are signed with HMAC-SHA256 and carry their own data (issue time,
+difficulty, hashed IP, hashed TLS fingerprint). They survive restarts and work
+across several proxies that share the same `secret.key`. A token used from a
+different IP or TLS library is treated as stolen.
+
+`secret.key` is generated on first start. **Never commit it.** Delete it to
+invalidate every outstanding token.
 
 ## Stats
 
@@ -128,7 +169,8 @@ Fingerprint databases go stale quickly, so build your own list:
 
 1. Let traffic run for a while and watch the fingerprint table on `/__stats`.
 2. When a fingerprint clearly belongs to a tool (e.g. it only ever arrives with
-   scraper-like behaviour), add it to `BLOCKED_FINGERPRINTS` in `config.hpp`.
+   scraper-like behaviour), add a `blocked_fingerprint = ...` line to `proxy.conf`.
+   No restart needed.
 
 A fingerprint identifies a **TLS library**, not a person. Never block a real
 browser's fingerprint; every user of that browser version shares it.
@@ -154,8 +196,9 @@ will be detected as bots too, which is expected.
 
 ## Limitations
 
-- State (tokens, bans, counters) lives in memory and is lost on restart; multiple
-  proxy instances do not share it.
+- Per-token behaviour (rate counter, page-first check) lives in memory and is lost
+  on restart. IP bans and counters live in Redis and are shared between proxies;
+  if Redis is unreachable the proxy falls back to memory and keeps running.
 - One thread per connection; fine for moderate traffic, not for tens of thousands
   of concurrent connections.
 - No HTTP/2, no SNI (one certificate), IPv4 only.
@@ -168,10 +211,6 @@ will be detected as bots too, which is expected.
 
 ## Roadmap
 
-- Single combined risk score instead of independent rules
 - Request timing analysis
-- HMAC-signed stateless tokens (survive restarts, work across instances)
-- Bans and counters in Redis
-- Runtime config file
 - Verified good bots (Googlebot via reverse DNS)
 - Unit tests

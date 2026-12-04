@@ -93,7 +93,7 @@ int acceptClient(int serverSocket, std::string& clientIp) {
     inet_ntop(AF_INET, &clientAddress.sin_addr, ip, sizeof(ip));
     clientIp = ip;
 
-    setReceiveTimeout(clientSocket, CLIENT_TIMEOUT_SEC);
+    setReceiveTimeout(clientSocket, config().clientTimeoutSec);
     return clientSocket;
 }
 
@@ -104,7 +104,7 @@ std::string receiveRequest(Connection& conn) {
     // 1) Header'lar bitene kadar ("\r\n\r\n" gorene kadar) oku
     size_t headerEnd;
     while ((headerEnd = data.find("\r\n\r\n")) == std::string::npos) {
-        if (data.size() > MAX_HEADER_SIZE) return "";      // header'lar cok buyuk
+        if (data.size() > config().maxHeaderSize) return "";      // header'lar cok buyuk
         int n = connRecv(conn, buffer, sizeof(buffer));
         if (n <= 0) return "";                             // kapandi, hata ya da zaman asimi
         data.append(buffer, n);
@@ -121,7 +121,7 @@ std::string receiveRequest(Connection& conn) {
             return "";                                     // sayi degil: bozuk istek
         }
     }
-    if (contentLength > MAX_BODY_SIZE) return "";
+    if (contentLength > config().maxBodySize) return "";
 
     // 3) Govdenin tamami gelene kadar oku
     while (data.size() < bodyStart + contentLength) {
@@ -166,12 +166,12 @@ std::string forwardToBackend(const std::string& request, const std::string& clie
         perror("backend socket");
         return "";
     }
-    setReceiveTimeout(backendSocket, BACKEND_TIMEOUT_SEC);
+    setReceiveTimeout(backendSocket, config().backendTimeoutSec);
 
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_port = htons(BACKEND_PORT);
-    inet_pton(AF_INET, BACKEND_IP, &address.sin_addr);
+    address.sin_port = htons(config().backendPort);
+    inet_pton(AF_INET, config().backendIp.c_str(), &address.sin_addr);
 
     if (connect(backendSocket, (struct sockaddr*)&address, sizeof(address)) < 0) {
         perror("backend connect");
@@ -183,7 +183,7 @@ std::string forwardToBackend(const std::string& request, const std::string& clie
     // ve "gercek istemci su IP" (yoksa backend her istegi 127.0.0.1'den sanir)
     std::string prepared = setHeader(request, "Connection", "close");
     prepared = setHeader(prepared, "X-Forwarded-For", clientIp);
-    prepared = setHeader(prepared, "X-Forwarded-Proto", TLS_ENABLED ? "https" : "http");
+    prepared = setHeader(prepared, "X-Forwarded-Proto", config().tlsEnabled ? "https" : "http");
     sendAll(backendSocket, prepared);
 
     std::string response;

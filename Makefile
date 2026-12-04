@@ -4,14 +4,20 @@
 
 CXX      = g++
 CXXFLAGS = -std=c++17 -Wall -Wextra -pthread
-LDLIBS   = -lssl -lcrypto
-SRCS     = main.cpp handler.cpp network.cpp http.cpp tls.cpp signing.cpp botcheck.cpp responses.cpp stats.cpp
+LDLIBS   = -lssl -lcrypto -lhiredis
+SRCS     = main.cpp config.cpp handler.cpp network.cpp http.cpp tls.cpp signing.cpp redis_store.cpp botcheck.cpp responses.cpp stats.cpp
 
-# Mac (Homebrew): OpenSSL'in yerini brew'a soruyoruz. Linux'ta bos kalir, sistemdeki kullanilir.
+# Mac (Homebrew): kutuphanelerin yerini brew'a soruyoruz. Linux'ta bos kalir, sistemdekiler kullanilir.
 OPENSSL_DIR := $(shell brew --prefix openssl 2>/dev/null)
 ifneq ($(OPENSSL_DIR),)
     CXXFLAGS += -I$(OPENSSL_DIR)/include
     LDLIBS   := -L$(OPENSSL_DIR)/lib $(LDLIBS)
+endif
+
+HIREDIS_DIR := $(shell brew --prefix hiredis 2>/dev/null)
+ifneq ($(HIREDIS_DIR),)
+    CXXFLAGS += -I$(HIREDIS_DIR)/include
+    LDLIBS   := -L$(HIREDIS_DIR)/lib $(LDLIBS)
 endif
 
 proxy: $(SRCS) *.hpp

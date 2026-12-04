@@ -1,5 +1,7 @@
 #pragma once
-// Tum ayarlar tek yerde. Degistirdikten sonra yeniden derle.
+// Ayarlar. Varsayilan degerler burada; proxy.conf dosyasi bunlari ezer.
+// proxy.conf calisirken degistirilirse 2 saniye icinde yeniden yuklenir
+// (port, TLS ve gizli anahtar haric; onlar yeniden baslatma ister).
 
 #include <chrono>
 #include <cstdint>
@@ -8,59 +10,72 @@
 #include <string>
 
 using Clock = std::chrono::steady_clock;
+using Seconds = std::chrono::seconds;
 
-// Portlar
-inline constexpr int PROXY_PORT          = 8443;   // HTTPS
-inline constexpr int BACKEND_PORT        = 3000;
-inline constexpr const char* BACKEND_IP  = "127.0.0.1";
+struct Config {
+    // --- Ag (yeniden baslatma ister) ---
+    int proxyPort = 8443;
+    std::string backendIp = "127.0.0.1";
+    int backendPort = 3000;
+    bool tlsEnabled = true;
+    std::string certFile = "localhost.pem";
+    std::string keyFile = "localhost-key.pem";
+    std::string secretFile = "secret.key";
+    bool redisEnabled = true;            // kapaliysa her sey bellekte
+    std::string redisHost = "127.0.0.1";
+    int redisPort = 6379;
+    std::string redisPrefix = "botproxy:";   // ayni Redis'i baska uygulamalar da kullanabilir
 
-// Token / bulmaca
-inline constexpr auto TOKEN_LIFETIME     = std::chrono::seconds(30);
-inline constexpr uint32_t DIFFICULTY      = 1000000;    // normal bulmaca (~0.5 sn)
-inline constexpr uint32_t HARD_DIFFICULTY = 10000000;   // supheliler icin 10 kat zor (~5 sn)
+    // --- Bulmaca / token ---
+    Seconds tokenLifetime{30};
+    uint32_t difficulty = 1000000;       // normal bulmaca (~0.5 sn)
+    uint32_t hardDifficulty = 10000000;  // supheliler icin (~5 sn)
 
-// Rate limit
-inline constexpr int MAX_REQUESTS        = 5;
-inline constexpr auto RATE_WINDOW        = std::chrono::seconds(10);
+    // --- Hiz limitleri ---
+    int maxRequests = 5;                 // token basina, pencere basina
+    Seconds rateWindow{10};
+    int maxChallengesPerIp = 10;         // IP basina, pencere basina
+    Seconds challengeWindow{60};
+    Seconds banDuration{30};
 
-// IP yasaklari
-inline constexpr auto BAN_DURATION          = std::chrono::seconds(30);
-inline constexpr int  MAX_CHALLENGES_PER_IP = 10;
-inline constexpr auto CHALLENGE_WINDOW      = std::chrono::seconds(60);
+    // --- Risk puani ---
+    int riskHardChallenge = 30;          // bu ve ustu: zor bulmaca
+    int riskFake = 70;                   // bu ve ustu: sahte veri
+    int riskBlockedFingerprint = 100;
+    int riskPerHeaderPoint = 10;
+    int riskPerRecentChallenge = 4;
+    int riskApiBeforePage = 70;
+    int riskRateExceeded = 70;
+    int riskIpChanged = 50;
+    int riskFingerprintChanged = 50;
 
-// Risk puani: her sinyal puan ekler, karar toplam puana gore verilir
-//   0  - 29 : normal
-//   30 - 69 : supheli  -> zor bulmaca
-//   70 +    : bot      -> sahte veri
-inline constexpr int RISK_HARD_CHALLENGE = 30;
-inline constexpr int RISK_FAKE           = 70;
+    // --- HTTP sinirlari ---
+    size_t maxHeaderSize = 16 * 1024;
+    size_t maxBodySize = 10 * 1024 * 1024;
+    int clientTimeoutSec = 5;
+    int backendTimeoutSec = 10;
+    int maxConnections = 200;
 
-inline constexpr int RISK_BLOCKED_FINGERPRINT = 100;   // kara listedeki TLS parmak izi
-inline constexpr int RISK_PER_HEADER_POINT    = 10;    // header tutarsizlik puani basina
-inline constexpr int RISK_PER_RECENT_CHALLENGE = 4;    // IP'nin son pencerede istedigi bulmaca basina
-inline constexpr int RISK_API_BEFORE_PAGE     = 70;    // token sayfa acmadan API'ye gitti
-inline constexpr int RISK_RATE_EXCEEDED       = 70;    // token hiz limitini asti
-inline constexpr int RISK_IP_CHANGED          = 50;    // token baska bir IP'den kullaniliyor
-inline constexpr int RISK_FINGERPRINT_CHANGED = 50;    // token baska bir TLS parmak iziyle kullaniliyor
-
-// HTTP mesaj sinirlari ve zaman asimlari
-inline constexpr size_t MAX_HEADER_SIZE  = 16 * 1024;          // 16 KB
-inline constexpr size_t MAX_BODY_SIZE    = 10 * 1024 * 1024;   // 10 MB
-inline constexpr int CLIENT_TIMEOUT_SEC  = 5;    // istemci bu surede istegini gondermezse birak
-inline constexpr int BACKEND_TIMEOUT_SEC = 10;   // backend bu surede yanit vermezse birak
-
-// Eszamanlilik
-inline constexpr int MAX_CONNECTIONS = 200;   // ayni anda en fazla bu kadar baglanti
-
-// Token imzalama anahtari (yoksa otomatik uretilir; GitHub'a YUKLEME)
-inline constexpr const char* SECRET_FILE = "secret.key";
-
-// HTTPS (TLS)
-inline constexpr bool TLS_ENABLED    = true;                  // false: duz HTTP
-inline constexpr const char* CERT_FILE = "localhost.pem";      // mkcert localhost
-inline constexpr const char* KEY_FILE  = "localhost-key.pem";
-
-// TLS parmak izi kara listesi. /__stats sayfasindaki "TLS parmak izleri" tablosundan
-// bot oldugu belli olanlari buraya kopyala.  Ornek: "e1d8b04eeb8ef3954ec4f49267a783ef"
-inline const std::set<std::string> BLOCKED_FINGERPRINTS = {
+    // --- Listeler ---
+    std::set<std::string> honeypotPaths = {
+        "/.env", "/.env.local", "/.env.production", "/.git/config", "/.git/HEAD",
+        "/wp-login.php", "/wp-admin", "/admin-backup",
+    };
+    std::set<std::string> blockedUserAgents = {
+        "curl", "python-requests", "wget", "go-http-client", "scrapy",
+    };
+    std::set<std::string> blockedFingerprints;
 };
+
+// Bu thread'in kullandigi ayarlar. Bir baglanti boyunca hep ayni kalir.
+const Config& config();
+
+// Bu thread'in ayarlarini en guncel haline getirir. Her baglantinin basinda cagrilir.
+void useLatestConfig();
+
+// Ayar dosyasini okur. Basariliysa yeni ayarlari yayinlar ve true dondurur.
+// Hata varsa eski ayarlar aynen kalir, hata mesaji 'error'a yazilir.
+bool loadConfigFile(const std::string& path, std::string& error);
+
+// Arka planda dosyayi izler, degisince yeniden yukler.
+void watchConfigFile(const std::string& path);

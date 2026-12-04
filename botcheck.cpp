@@ -1,7 +1,9 @@
 #include "botcheck.hpp"
 #include "http.hpp"
 #include "signing.hpp"
+#include "redis_store.hpp"
 #include <ctime>
+#include <optional>
 #include <random>
 #include <algorithm>
 #include <cctype>
@@ -46,12 +48,11 @@ std::string generateToken() {
 // User-Agent ve header kontrolleri
 // ---------------------------------------------------------------------------
 bool isBlockedUserAgent(const std::string& request) {
-    static const std::string tools[] = {
-        "curl", "python-requests", "wget", "go-http-client", "scrapy",
-    };
-    std::string r = toLower(request);
-    for (const std::string& tool : tools) {
-        if (r.find(tool) != std::string::npos) return true;
+    // Sadece User-Agent satirina bakiyoruz (eskiden butun istegi ariyorduk;
+    // o zaman "/curl-nedir" gibi bir yol da kara listeye takilirdi)
+    std::string userAgent = toLower(getHeaderValue(request, "User-Agent"));
+    for (const std::string& tool : config().blockedUserAgents) {
+        if (userAgent.find(toLower(tool)) != std::string::npos) return true;
     }
     return false;
 }
@@ -164,7 +165,7 @@ std::string issueToken(const std::string& clientIp, const std::string& fingerpri
 void removeExpiredTokens(TokenMap& tokens) {
     auto it = tokens.begin();
     while (it != tokens.end()) {
-        if (Clock::now() - it->second.firstSeen >= TOKEN_LIFETIME) {
+        if (Clock::now() - it->second.firstSeen >= config().tokenLifetime) {
             it = tokens.erase(it);
         } else {
             ++it;
@@ -189,7 +190,7 @@ bool inspectToken(const std::string& request, const std::string& clientIp,
     if (!parseAndVerify(token, parsed)) return false;            // imza tutmuyor: sahte / degistirilmis
 
     long long age = (long long)std::time(nullptr) - parsed.issuedAt;
-    auto lifetime = std::chrono::duration_cast<std::chrono::seconds>(TOKEN_LIFETIME).count();
+    auto lifetime = std::chrono::duration_cast<std::chrono::seconds>(config().tokenLifetime).count();
     if (age < 0 || age >= lifetime) return false;                // suresi dolmus
 
     if (fnv1a(cookie.substr(0, colon) + answer) % parsed.difficulty != 0) {
@@ -201,12 +202,12 @@ bool inspectToken(const std::string& request, const std::string& clientIp,
     // Tasinma sinyalleri: token'in icine gomulu izlerle karsilastir (bellek gerekmez)
     int transferRisk = 0;
     if (shortHash("ip", clientIp) != parsed.ipHash) {
-        addRisk(risk, RISK_IP_CHANGED, "baska IP");
-        transferRisk += RISK_IP_CHANGED;
+        addRisk(risk, config().riskIpChanged, "baska IP");
+        transferRisk += config().riskIpChanged;
     }
     if (shortHash("fp", fingerprint) != parsed.fingerprintHash) {
-        addRisk(risk, RISK_FINGERPRINT_CHANGED, "baska TLS parmak izi");
-        transferRisk += RISK_FINGERPRINT_CHANGED;
+        addRisk(risk, config().riskFingerprintChanged, "baska TLS parmak izi");
+        transferRisk += config().riskFingerprintChanged;
     }
 
     // Davranis hafizasi (yoksa olustur)
@@ -218,20 +219,20 @@ bool inspectToken(const std::string& request, const std::string& clientIp,
     std::string path = getPath(request);
     bool isApi = path.rfind("/api/", 0) == 0;
     if (isApi && !activity.visitedPage) {
-        addTokenRisk(activity, RISK_API_BEFORE_PAGE, "sayfadan once API");
+        addTokenRisk(activity, config().riskApiBeforePage, "sayfadan once API");
         activity.visitedPage = true;       // ayni sebeple tekrar puan eklenmesin
     }
     if (!isApi) activity.visitedPage = true;
 
     // Hiz limiti
     auto now = Clock::now();
-    if (now - activity.windowStart >= RATE_WINDOW) {
+    if (now - activity.windowStart >= config().rateWindow) {
         activity.windowStart = now;
         activity.requestCount = 0;
     }
     activity.requestCount++;
-    if (activity.requestCount == MAX_REQUESTS + 1) {   // sadece limit ilk asildiginda
-        addTokenRisk(activity, RISK_RATE_EXCEEDED, "cok hizli");
+    if (activity.requestCount == config().maxRequests + 1) {   // sadece limit ilk asildiginda
+        addTokenRisk(activity, config().riskRateExceeded, "cok hizli");
     }
 
     // Token'in birikmis davranis riskini bu istegin raporuna ekle
@@ -246,7 +247,7 @@ bool inspectToken(const std::string& request, const std::string& clientIp,
     // Riski cok yuksekse davranis kaydini silmiyoruz; o token'la gelen her sey
     // sahte veri almaya devam eder.
     int tokenRisk = transferRisk + activity.risk;
-    if (tokenRisk >= RISK_HARD_CHALLENGE && tokenRisk < RISK_FAKE) {
+    if (tokenRisk >= config().riskHardChallenge && tokenRisk < config().riskFake) {
         tokens.erase(it);
         return false;
     }
@@ -257,17 +258,7 @@ bool inspectToken(const std::string& request, const std::string& clientIp,
 // Honeypot
 // ---------------------------------------------------------------------------
 bool isHoneypotPath(const std::string& path) {
-    static const std::set<std::string> traps = {
-        "/.env",
-        "/.env.local",
-        "/.env.production",
-        "/.git/config",
-        "/.git/HEAD",
-        "/wp-login.php",
-        "/wp-admin",
-        "/admin-backup",
-    };
-    return traps.count(path) > 0;
+    return config().honeypotPaths.count(path) > 0;
 }
 
 std::string getPath(const std::string& request) {
@@ -281,34 +272,69 @@ std::string getPath(const std::string& request) {
 // ---------------------------------------------------------------------------
 // IP yasaklari ve IP bazli rate limit
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Her fonksiyon once Redis'i dener. Redis kapali ya da ulasilamiyorsa
+// ayni isi bellekteki IpMap ile yapar.
+// ---------------------------------------------------------------------------
+static std::string banKey(const std::string& ip) {
+    return config().redisPrefix + "ban:" + ip;
+}
+
+static std::string challengeKey(const std::string& ip) {
+    return config().redisPrefix + "chal:" + ip;
+}
+
+static int toSeconds(Seconds s) {
+    return (int)s.count();
+}
+
 bool isBanned(const std::string& ip, IpMap& ips) {
+    if (config().redisEnabled) {
+        if (auto banned = redisExists(banKey(ip))) return *banned;
+    }
     auto it = ips.find(ip);
     if (it == ips.end()) return false;
     return Clock::now() < it->second.bannedUntil;
 }
 
 void banIp(const std::string& ip, IpMap& ips) {
-    ips[ip].bannedUntil = Clock::now() + BAN_DURATION;
+    if (config().redisEnabled && redisSetWithExpiry(banKey(ip), toSeconds(config().banDuration))) {
+        return;
+    }
+    ips[ip].bannedUntil = Clock::now() + config().banDuration;
 }
 
 int recentChallenges(const std::string& ip, IpMap& ips) {
+    if (config().redisEnabled) {
+        if (auto count = redisGetNumber(challengeKey(ip))) return (int)*count;
+    }
     auto it = ips.find(ip);
     if (it == ips.end()) return 0;
-    if (Clock::now() - it->second.windowStart >= CHALLENGE_WINDOW) return 0;   // pencere bitmis
+    if (Clock::now() - it->second.windowStart >= config().challengeWindow) return 0;   // pencere bitmis
     return it->second.challengeCount;
 }
 
 bool recordChallenge(const std::string& ip, IpMap& ips) {
-    IpInfo& info = ips[ip];                 // IP'nin kaydi (yoksa bos bir kayit olusur)
-    auto now = Clock::now();
-
-    if (now - info.windowStart >= CHALLENGE_WINDOW) {   // pencere dolduysa sifirla
-        info.windowStart = now;
-        info.challengeCount = 0;
+    int count = 0;
+    std::optional<long long> fromRedis;
+    if (config().redisEnabled) {
+        fromRedis = redisIncrementWithExpiry(challengeKey(ip), toSeconds(config().challengeWindow));
     }
-    info.challengeCount++;
 
-    if (info.challengeCount > MAX_CHALLENGES_PER_IP) {  // limit asildi
+    if (fromRedis) {
+        count = (int)*fromRedis;
+    } else {
+        IpInfo& info = ips[ip];                 // IP'nin kaydi (yoksa bos bir kayit olusur)
+        auto now = Clock::now();
+        if (now - info.windowStart >= config().challengeWindow) {   // pencere dolduysa sifirla
+            info.windowStart = now;
+            info.challengeCount = 0;
+        }
+        info.challengeCount++;
+        count = info.challengeCount;
+    }
+
+    if (count > config().maxChallengesPerIp) {  // limit asildi
         banIp(ip, ips);
         return true;
     }

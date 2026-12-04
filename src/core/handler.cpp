@@ -1,9 +1,9 @@
-#include "handler.hpp"
-#include "config.hpp"
-#include "network.hpp"
-#include "responses.hpp"
-#include "http.hpp"
-#include "goodbot.hpp"
+#include "core/handler.hpp"
+#include "core/config.hpp"
+#include "core/network.hpp"
+#include "http/responses.hpp"
+#include "http/http.hpp"
+#include "security/goodbot.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>

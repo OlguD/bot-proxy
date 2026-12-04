@@ -1,9 +1,9 @@
-#include "config.hpp"
-#include "network.hpp"
-#include "handler.hpp"
-#include "tls.hpp"
-#include "signing.hpp"
-#include "redis_store.hpp"
+#include "core/config.hpp"
+#include "core/network.hpp"
+#include "core/handler.hpp"
+#include "security/tls.hpp"
+#include "security/signing.hpp"
+#include "storage/redis_store.hpp"
 
 #include <iostream>
 #include <thread>

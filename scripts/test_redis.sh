@@ -5,6 +5,8 @@
 # Script kendisi 8444'te ikinci bir proxy (B) baslatir ve sonunda kapatir.
 # Kullanim: ./test_redis.sh
 
+cd "$(dirname "$0")/.."   # proxy.conf ve ./proxy kokte; script'in nereden cagrildigina bakmaz
+
 A="https://localhost:8443"
 B="https://localhost:8444"
 IP="127.0.0.1"

@@ -1,7 +1,7 @@
 #pragma once
 // Istatistikler ve olay kaydi (log).
 
-#include "config.hpp"
+#include "core/config.hpp"
 #include <array>
 #include <string>
 #include <deque>

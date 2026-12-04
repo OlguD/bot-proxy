@@ -1,7 +1,7 @@
-#include "network.hpp"
-#include "config.hpp"
-#include "http.hpp"
-#include "tls.hpp"
+#include "core/network.hpp"
+#include "core/config.hpp"
+#include "http/http.hpp"
+#include "security/tls.hpp"
 
 #include <cstdio>
 #include <netinet/in.h>

@@ -1,8 +1,8 @@
 #pragma once
 // Tek bir istemci baglantisini bastan sona isler. Her baglanti kendi thread'inde calisir.
 
-#include "botcheck.hpp"
-#include "stats.hpp"
+#include "security/botcheck.hpp"
+#include "stats/stats.hpp"
 #include <string>
 #include <mutex>
 #include <atomic>

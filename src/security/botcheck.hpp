@@ -1,7 +1,7 @@
 #pragma once
 // Bot tespiti: risk puani, token / proof-of-work, rate limit, honeypot, IP yasaklari.
 
-#include "config.hpp"
+#include "core/config.hpp"
 #include <string>
 #include <map>
 #include <cstdint>

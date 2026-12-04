@@ -1,12 +1,12 @@
 // Birim testleri. Framework yok: asagidaki CHECK/CHECK_EQ makrolarini kullanir.
 // Proxy'yi, Redis'i, agi ve sertifikayi gerektirmez.
 
-#include "../config.hpp"
-#include "../http.hpp"
-#include "../botcheck.hpp"
-#include "../signing.hpp"
-#include "../goodbot.hpp"
-#include "../stats.hpp"
+#include "core/config.hpp"
+#include "http/http.hpp"
+#include "security/botcheck.hpp"
+#include "security/signing.hpp"
+#include "security/goodbot.hpp"
+#include "stats/stats.hpp"
 
 #include <iostream>
 #include <fstream>

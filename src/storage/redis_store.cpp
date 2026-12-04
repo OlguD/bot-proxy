@@ -1,4 +1,4 @@
-#include "redis_store.hpp"
+#include "storage/redis_store.hpp"
 
 #include <hiredis/hiredis.h>
 #include <chrono>

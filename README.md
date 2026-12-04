@@ -56,22 +56,37 @@ request
 
 ## Project layout
 
-| File | Responsibility |
-|---|---|
-| `proxy.conf` | Runtime settings (hot-reloaded) |
-| `config.hpp/.cpp` | Default settings, config file parsing, hot reload |
-| `signing.hpp/.cpp` | Secret key, HMAC-SHA256, constant-time comparison |
-| `goodbot.hpp/.cpp` | Search engine bot verification (reverse + forward DNS, cached) |
-| `redis_store.hpp/.cpp` | IP bans and counters in Redis, with in-memory fallback |
-| `main.cpp` | Accept loop; one thread per connection |
-| `handler.hpp/.cpp` | Processes one connection; all bot checks run under a single mutex |
-| `network.hpp/.cpp` | Sockets, TLS handshake, full HTTP reading, forwarding to backend |
-| `tls.hpp/.cpp` | OpenSSL context and TLS fingerprinting |
-| `http.hpp/.cpp` | Header parsing / editing, building responses |
-| `botcheck.hpp/.cpp` | Tokens, proof-of-work, rate limits, honeypot, header score, IP bans |
-| `responses.hpp/.cpp` | Responses the proxy generates itself (403, 404, fake data, puzzle page) |
-| `stats.hpp/.cpp` | Counters, event log, `/__stats` page, timeline/JSON for the dashboard |
-| `dashboard.html` | The live dashboard UI (`/__dashboard`), served straight from disk |
+```
+bot-proxy/
+├── proxy.conf              # Runtime settings (hot-reloaded)
+├── Makefile
+├── src/
+│   ├── main.cpp            # Accept loop; one thread per connection
+│   ├── core/                     # Orchestration
+│   │   ├── config.hpp/.cpp       # Default settings, config file parsing, hot reload
+│   │   ├── handler.hpp/.cpp      # Processes one connection; all bot checks run under a single mutex
+│   │   └── network.hpp/.cpp      # Sockets, TLS handshake, full HTTP reading, forwarding to backend
+│   ├── http/                     # HTTP protocol helpers
+│   │   ├── http.hpp/.cpp         # Header parsing / editing, building responses
+│   │   └── responses.hpp/.cpp    # Responses the proxy generates itself (403, 404, fake data, puzzle page)
+│   ├── security/                 # Bot detection
+│   │   ├── botcheck.hpp/.cpp     # Tokens, proof-of-work, rate limits, honeypot, header score, IP bans
+│   │   ├── goodbot.hpp/.cpp      # Search engine bot verification (reverse + forward DNS, cached)
+│   │   ├── signing.hpp/.cpp      # Secret key, HMAC-SHA256, constant-time comparison
+│   │   └── tls.hpp/.cpp          # OpenSSL context and TLS fingerprinting
+│   ├── storage/
+│   │   └── redis_store.hpp/.cpp  # IP bans and counters in Redis, with in-memory fallback
+│   └── stats/
+│       └── stats.hpp/.cpp        # Counters, event log, `/__stats` page, timeline/JSON for the dashboard
+├── web/
+│   └── dashboard.html      # The live dashboard UI (`/__dashboard`), served straight from disk
+├── tests/
+│   └── tests.cpp           # Unit tests (make test)
+├── scripts/                # Bash end-to-end test scripts + traffic simulator
+└── examples/                # Standalone test backends (not part of the proxy)
+    ├── backend.cpp
+    └── backend_keepalive.py
+```
 
 ## Build
 
@@ -104,9 +119,9 @@ The Makefile finds Homebrew's OpenSSL automatically on macOS.
 2. Start a backend on port 3000. Two test backends are included:
 
    ```bash
-   python3 backend_keepalive.py     # realistic: keeps connections open, accepts POST
+   python3 examples/backend_keepalive.py     # realistic: keeps connections open, accepts POST
    # or
-   g++ -std=c++17 backend.cpp -o backend && ./backend
+   g++ -std=c++17 examples/backend.cpp -o backend && ./backend
    ```
 
 3. Start the proxy:
@@ -205,10 +220,10 @@ extension order on every connection.
 With a backend and the proxy running:
 
 ```bash
-./test_all.sh https://localhost:8443         # every layer, then prints stats
-./test_behavior.sh https://localhost:8443    # page-first vs API-first
-./test_keepalive.sh https://localhost:8443   # keep-alive backend, large cookies, POST bodies
-./test_dashboard.sh https://localhost:8443   # /__dashboard, /__stats.json, /__api/unban
+./scripts/test_all.sh https://localhost:8443         # every layer, then prints stats
+./scripts/test_behavior.sh https://localhost:8443    # page-first vs API-first
+./scripts/test_keepalive.sh https://localhost:8443   # keep-alive backend, large cookies, POST bodies
+./scripts/test_dashboard.sh https://localhost:8443   # /__dashboard, /__stats.json, /__api/unban
 ```
 
 `test_all.sh` ends with the honeypot test, which bans your own IP for

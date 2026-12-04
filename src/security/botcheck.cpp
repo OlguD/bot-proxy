@@ -1,7 +1,7 @@
-#include "botcheck.hpp"
-#include "http.hpp"
-#include "signing.hpp"
-#include "redis_store.hpp"
+#include "security/botcheck.hpp"
+#include "http/http.hpp"
+#include "security/signing.hpp"
+#include "storage/redis_store.hpp"
 #include <ctime>
 #include <optional>
 #include <random>

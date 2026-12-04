@@ -1,6 +1,6 @@
-#include "goodbot.hpp"
-#include "config.hpp"
-#include "http.hpp"
+#include "security/goodbot.hpp"
+#include "core/config.hpp"
+#include "http/http.hpp"
 
 #include <map>
 #include <mutex>

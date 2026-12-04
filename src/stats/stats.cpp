@@ -1,7 +1,7 @@
-#include "stats.hpp"
-#include "http.hpp"
-#include "redis_store.hpp"
-#include "config.hpp"
+#include "stats/stats.hpp"
+#include "http/http.hpp"
+#include "storage/redis_store.hpp"
+#include "core/config.hpp"
 
 #include <iostream>
 #include <fstream>
